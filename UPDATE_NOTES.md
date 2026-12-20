@@ -1,5 +1,27 @@
 # WebHTV 更新说明
 
+## v5.6.59（versionCode 619）
+
+发布日期：2026-12-20
+
+本版为 v5.6.58 的重新出包：版本号升级到 5.6.59/619，重新编译双端 APK，使电视端「关于」页明确显示 5.6.59，与旧包区分。功能改动与 v5.6.58 相同（退出播放后台残留声音修复 + GitHub 加速源实测刷新）。
+
+## v5.6.58（versionCode 618）
+
+发布日期：2026-12-20
+
+修复（双端 / 退出播放后台仍有声音）：
+
+- 从搜索结果进入线路剧集播放后退出、或全局退出，播放器仍留在后台出声。根因是 `PlaybackService.running` 作为 static 标志被同时用来表达「服务实例活着」和「播放会话已关闭」：shutdown 会清零它，但 stopSelf 只是请求销毁，只要还有绑定方（迷你播放器、外部浏览器）实例就继续活着，于是出现「实例活着、标志为 false」的僵尸状态——第二次 shutdown 命中 `if (!running) return` 整段跳过、通知栏停止键与 dispatchStop 也全部变成空操作。现在 running 只跟随实例生命周期，shutdown 不再提前返回也不再清标志，停播一律以实例自身播放器状态为准，并对已释放引擎加了保护。
+- 非归属方且无消费方时，释放策略原先返回 DETACH 后什么都不做（前提恰恰是没人接手），活动销毁后播放器留在后台继续出声。现在该分支改为由服务主动 suspend 停播并撤销前台通知。
+- 手机端退出首页原先只把任务挪到后台（播放中时），播放服务继续出声。现新增与 TV 端对齐的退出协调器：先解除迷你播放器 keepAlive、停后台服务、关停播放服务，再结束整个任务。
+
+替换（双端 / GitHub 加速源，2026-12-20 实测刷新）：
+
+- 从 https://git.hiwiki.org/zh-CN/mirrors 的 71 个镜像里逐个实测两轮（raw 小文件 + 真实 release 资产交叉验证内容字节），只保留两轮都返回真实内容的节点，按平均延迟排序。剔除 slink.ltd（已被域名出售页接管，返回 200 但内容不是目标文件）、github.ednovas.xyz（两轮超时）、ghfile.geekertao.top（302 跳转到 gh.dpik.top）、ghfast.top（301）、ghproxy.net（超时），换入 g.blfrp.cn、gh.sixyin.com、github.tbap.top、github.cnxiaobai.com、ghproxy.imciel.com，保留 gh-proxy.com（默认）、xsadwsd.kdns.fr、wget.la、fastgit.cc。
+
+版本：5.6.57/617 → 5.6.58/618；双 ABI 包同步生成。
+
 ## v5.6.57（versionCode 617）
 
 发布日期：2026-12-18

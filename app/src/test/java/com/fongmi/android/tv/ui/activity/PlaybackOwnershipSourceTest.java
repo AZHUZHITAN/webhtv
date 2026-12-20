@@ -345,6 +345,10 @@ public class PlaybackOwnershipSourceTest {
      * 播放又由服务侧直接起播，于是控制器未就绪时整次停播是空操作；播放器处于 IDLE（取流中退出）时
      * 会被会话里的 stop 直接忽略；这条路径也从不撤销前台通知。用户看到的就是
      * 「退回详情页后还有声音、通知栏还显示播放中」。
+     *
+     * <p>停播服务也不一定是本页绑的那一个：{@code mService == null} 只说明本页还没连上，
+     * 单实例服务仍在 {@code Server} 里。此时必须回退到全局服务，否则「刚进播放页就退出」
+     * 这条路径照样把声音留在后台。
      */
     @Test
     public void exitingThePlayerPageAlwaysStopsThroughTheService() throws Exception {
@@ -356,11 +360,13 @@ public class PlaybackOwnershipSourceTest {
         assertTrue("stopPlayback must be readable", end > stop);
         String body = source.substring(stop, end);
 
-        assertTrue("the owner must still shut the service down", body.contains("mService.shutdown();"));
+        assertTrue("the owner must still shut the service down", body.contains("service.shutdown();"));
         assertTrue("a non-owner exit must stop through the service as well",
-                body.contains("mService.suspend();"));
+                body.contains("service.suspend();"));
+        assertTrue("a page without its own binding must fall back to the single service instance",
+                body.contains("Server.get().getService()"));
         assertTrue("the controller may only remain as the no-service fallback",
-                body.indexOf("mController.stop();") > body.indexOf("if (mService == null)"));
+                body.indexOf("mController.stop();") > body.indexOf("if (service == null)"));
         assertFalse("the non-owner stop must not stay gated on an asynchronous controller",
                 body.contains("else if (mController != null)"));
     }

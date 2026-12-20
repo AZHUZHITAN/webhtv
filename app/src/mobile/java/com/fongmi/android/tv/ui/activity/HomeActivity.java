@@ -39,7 +39,6 @@ import com.fongmi.android.tv.lab.LabConfig;
 import com.fongmi.android.tv.player.Source;
 import com.fongmi.android.tv.receiver.ShortcutReceiver;
 import com.fongmi.android.tv.server.Server;
-import com.fongmi.android.tv.service.PlaybackService;
 import com.fongmi.android.tv.setting.AutoBackupPolicy;
 import com.fongmi.android.tv.setting.Setting;
 import com.fongmi.android.tv.ui.base.BaseActivity;
@@ -556,12 +555,14 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
 
     /**
      * 首页双击返回才退出：第一次提示，时间窗内第二次才真正退出。
+     *
+     * <p>退出必须是「真的退出」：旧实现在播放中只把任务挪到后台，播放服务继续在后台出声，
+     * 用户看到的是「应用已经退出却还有声音」。现在与 TV 端一致，先停掉播放会话再结束任务。
      */
     private void exitHome() {
         long now = SystemClock.elapsedRealtime();
         if (now - mLastBackTime < BACK_EXIT_INTERVAL_MS) {
-            if (PlaybackService.isRunning()) Util.moveToBackground(this);
-            else super.onBackInvoked();
+            AppExitCoordinator.exit(this);
         } else {
             mLastBackTime = now;
             Notify.show(R.string.app_exit_confirm);

@@ -159,6 +159,11 @@ def main():
     assets = [
         ("Release/apk/leanback-armeabi_v7a.apk", "leanback-armeabi_v7a.apk"),
         ("Release/apk/mobile-arm64_v8a.apk", "mobile-arm64_v8a.apk"),
+        # 带版本号文件名的副本：局域网/Via 浏览器会缓存同名 URL 的旧响应，换新文件名可绕开缓存。
+        ("Release/apk/leanback-armeabi_v7a-v%s.apk" % args.version,
+         "leanback-armeabi_v7a-v%s.apk" % args.version),
+        ("Release/apk/mobile-arm64_v8a-v%s.apk" % args.version,
+         "mobile-arm64_v8a-v%s.apk" % args.version),
         ("Release/leanback-armeabi_v7a.json", "leanback-armeabi_v7a.json"),
         ("Release/mobile-arm64_v8a.json", "mobile-arm64_v8a.json"),
     ]
