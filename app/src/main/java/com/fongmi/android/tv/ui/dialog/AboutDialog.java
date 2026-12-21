@@ -67,6 +67,16 @@ public final class AboutDialog {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setContentView(binding.getRoot());
         binding.confirm.setOnClickListener(v -> dialog.dismiss());
+        // 自动检查版本更新开关：状态取自 Setting（默认开启），切换即时落盘并在文案上明确显示，
+        // 再次进入页面时从 Setting 读回，保持用户上次的选择。Updater.start() 已据此守卫，
+        // 关闭后不再发起后台检查；手动点「检查更新」仍可强制检查。
+        boolean autoUpdate = Setting.getUpdate();
+        binding.autoUpdate.setChecked(autoUpdate);
+        binding.autoUpdate.setText(autoUpdate ? R.string.about_auto_update_on : R.string.about_auto_update_off);
+        binding.autoUpdate.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            Setting.putUpdate(isChecked);
+            buttonView.setText(isChecked ? R.string.about_auto_update_on : R.string.about_auto_update_off);
+        });
         binding.updateSettings.setOnClickListener(v -> {
             dialog.dismiss();
             UpdateSettingsDialog.show(activity);

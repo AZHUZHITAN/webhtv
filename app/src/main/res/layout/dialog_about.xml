@@ -88,6 +88,18 @@
         android:gravity="center_vertical"
         android:orientation="vertical">
 
+        <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/autoUpdate"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:focusable="true"
+            android:nextFocusDown="@id/checkUpdate"
+            android:text="@string/about_auto_update_on"
+            android:textColor="?attr/colorOnSurface"
+            android:textSize="15sp"
+            app:thumbTint="@color/dialog_switch_thumb"
+            app:trackTint="@color/dialog_switch_track" />
+
         <androidx.appcompat.widget.LinearLayoutCompat
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -102,6 +114,7 @@
                 android:layout_marginEnd="10dp"
                 android:layout_weight="1"
                 android:minHeight="44dp"
+                android:nextFocusUp="@id/autoUpdate"
                 android:text="@string/about_check_update"
                 android:textColor="@color/dialog_primary_button_text"
                 android:textSize="14sp"
