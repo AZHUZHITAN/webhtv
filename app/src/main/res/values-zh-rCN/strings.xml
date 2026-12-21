@@ -1,7 +1,7 @@
 <resources xmlns:xliff="http://schemas.android.com/apk/res-auto">
 
     <!-- App -->
-    <string name="app_name">蜂蜜影视</string>
+    <string name="app_name">FongMi</string>
    <string name="setting_app_branding">APP 图标</string>
     <string name="app_branding_icon_current">默认图标</string>
     <string name="app_branding_icon_history">原版图标</string>
@@ -288,12 +288,18 @@
     <string name="intro_skip_confirm_recap">跳过前情提要</string>
     <string name="intro_skip_confirm_outro">跳过片尾</string>
     <string name="intro_skip_confirm_preview">跳过下集预告</string>
+    <string name="intro_skip_confirm_post_credits">跳过片尾彩蛋</string>
+    <string name="intro_skip_confirm_advertisement">跳过片内广告</string>
+    <string name="intro_skip_confirm_intermission">跳过中场休息</string>
     <!-- 控制栏上显示的自动探测值（非用户手设），%1$s 为时间 -->
     <string name="intro_skip_detected_value">~%1$s</string>
     <string name="intro_skip_kind_recap">前情回顾</string>
     <string name="intro_skip_kind_intro">片头</string>
     <string name="intro_skip_kind_outro">片尾</string>
     <string name="intro_skip_kind_preview">下集预告</string>
+    <string name="intro_skip_kind_post_credits">片尾彩蛋</string>
+    <string name="intro_skip_kind_advertisement">片内广告</string>
+    <string name="intro_skip_kind_intermission">中场休息</string>
     <string name="setting_intro_skip_kinds">跳过的片段类型</string>
     <string name="intro_skip_kinds_none">未选择</string>
     <string name="intro_skip_kinds_all">全部</string>
@@ -1112,6 +1118,8 @@
     <string name="about_version">版本 %1$s · %2$s/%3$s</string>
     <string name="about_disclaimer">WebHomeTV 是基于开源生态二次开发的技术学习与研究项目，软件本体完全免费，不提供任何付费服务、影视内容、直播源、接口源、资源存储或内容分发能力。\n\n本软件仅供技术学习、研究和个人测试使用，请在下载、安装或试用后 24 小时内自行卸载。继续使用本软件所产生的一切行为及后果，由使用者自行承担。\n\n本软件不内置、不售卖、不传播任何影视资源，不对用户自行添加的接口、站源、插件、脚本、链接、网盘资源或第三方服务内容负责。使用者应遵守所在地法律法规，尊重版权方和内容提供方的合法权益，不得将本软件用于任何侵权、盗版、传播非法内容或其他违法违规用途。\n\n严禁任何个人或组织以本软件名义进行售卖、引流、收费维护、会员服务、广告变现、盒子预装、电视盒子捆绑销售或其他任何形式的获益行为。对于将本软件内置于电视盒子、机顶盒、付费套餐或商业服务中进行销售、推广的行为，项目方明确反对并予以谴责。\n\n如你不同意以上声明，请立即停止使用并卸载本软件。</string>
     <string name="about_check_update">检查更新</string>
+    <string name="about_auto_update_on">自动检查版本更新（已开启）</string>
+    <string name="about_auto_update_off">自动检查版本更新（已关闭）</string>
     <string name="about_acknowledge">我已知悉</string>
     <string name="setting_github_proxy">GitHub 加速源</string>
     <string name="setting_github_proxy_short">加速源</string>
@@ -1126,6 +1134,16 @@
     <string name="setting_github_proxy_latency">%1$d ms</string>
     <string name="setting_github_proxy_latency_failed">失败</string>
     <string name="setting_github_proxy_latency_testing">测试中</string>
+    <string name="setting_github_proxy_qr_hint">手机扫码，远程添加加速源</string>
+    <string name="setting_github_proxy_qr_waiting">网络未就绪，正在等待局域网地址…</string>
+    <string name="setting_github_proxy_remote_title">GitHub 加速源远程填写</string>
+    <string name="setting_github_proxy_remote_hint">在手机上填写加速源地址，保存到电视</string>
+    <string name="setting_github_proxy_remote_input">加速源地址</string>
+    <string name="setting_github_proxy_remote_submit">保存到电视</string>
+    <string name="setting_github_proxy_remote_list">当前加速源</string>
+    <string name="setting_github_proxy_remote_current">当前</string>
+    <string name="setting_github_proxy_remote_saved">已保存：%1$s</string>
+    <string name="setting_github_proxy_remote_added">已添加加速源：%1$s</string>
 
     <!-- Backup & Restore -->
     <string name="restore_select">选择备份</string>
@@ -1874,6 +1892,7 @@
     <string name="manage_page_stop">停止页面</string>
     <string name="manage_page_notification_title">管理页面运行中</string>
     <string name="manage_page_no_browser">未找到可打开网页的应用，请使用局域网地址访问</string>
+    <string name="manage_page_qr_hint">扫码在手机浏览器打开</string>
     <string name="manage_page_url_copied">管理页面地址已复制</string>
     <string name="manage_page_battery_title">后台访问权限</string>
     <string name="manage_page_battery_message">当前设备可能会在 App 切到后台后限制网络，导致浏览器管理页无法连接。点击“打开设置”只会尝试当前品牌已知的后台运行/耗电管理入口；如果系统不允许直达，请按下面路径手动设置：\n\n%1$s</string>
@@ -3137,4 +3156,54 @@
     <string name="player_decode">解码方式</string>
     <string name="player_seamless_detail">开启后播放完毕自动无缝衔接缓存的下一集。</string>
     <string name="crash_action_failed">操作失败，请重试。</string>
+    <string name="following_calendar_entry">追剧日历</string>
+    <string name="following_calendar_mode_week">周</string>
+    <string name="following_calendar_mode_month">月</string>
+    <string name="following_calendar_prev">上一期</string>
+    <string name="following_calendar_next">下一期</string>
+    <string name="following_calendar_today">今天</string>
+    <string name="following_calendar_refresh">刷新</string>
+    <string name="following_calendar_retry">重试</string>
+    <string name="following_calendar_month_label">%1$d年%2$d月</string>
+    <string name="following_calendar_week_label">%1$d/%2$d – %3$d/%4$d</string>
+    <string name="following_calendar_week_range">%1$d月%2$d日 – %3$d月%4$d日</string>
+    <string name="following_calendar_empty_week">本周暂无排期</string>
+    <string name="following_calendar_month_scroll">滑动查看整月</string>
+    <string name="following_calendar_empty_month">本月暂无排期</string>
+    <string name="following_calendar_day_label">%1$d月%2$d日</string>
+    <string name="following_calendar_day_label_year">%1$d年%2$d月%3$d日</string>
+    <string name="following_calendar_day_label_near">%1$d/%2$d</string>
+    <string name="following_calendar_section_day">%1$s %2$s · %3$d 集</string>
+    <string name="following_calendar_section_undated">日期待定 · %1$d 集</string>
+    <string name="following_calendar_section_local">本地记录 · %1$d 部</string>
+    <string name="following_calendar_status_loading">排期加载中 %1$d/%2$d 季</string>
+    <string name="following_calendar_status_idle">%1$d 季 · 已加载 %2$d · 失败 %3$d</string>
+    <string name="following_calendar_status_rate">请求受限，%1$d 秒后可重试</string>
+    <string name="following_calendar_empty">还没有可显示排期的追更。先在剧集详情页加入追更。</string>
+    <string name="following_calendar_empty_day">当天暂无排期</string>
+    <string name="following_calendar_temporal_past">已到排期日</string>
+    <string name="following_calendar_temporal_today">今日排期</string>
+    <string name="following_calendar_temporal_future">待播</string>
+    <string name="following_calendar_temporal_unknown">日期待定</string>
+    <string name="following_calendar_episode">S%1$d · E%2$d</string>
+    <string name="following_calendar_watched">已看到 E%1$d</string>
+    <string name="following_calendar_unwatched">未看</string>
+    <string name="following_calendar_source_network">TMDB</string>
+    <string name="following_calendar_source_cache">缓存</string>
+    <string name="following_calendar_source_stale">缓存较旧</string>
+    <string name="following_calendar_source_none">无排期来源</string>
+    <string name="following_calendar_cached_at">缓存 %1$s</string>
+    <string name="following_calendar_reason_no_identity">缺少 TMDB 身份</string>
+    <string name="following_calendar_reason_unsupported">不是可查排期的剧集季</string>
+    <string name="following_calendar_reason_no_config">未配置 TMDB</string>
+    <string name="following_calendar_reason_loading">加载中</string>
+    <string name="following_calendar_reason_failed">加载失败</string>
+    <string name="following_calendar_reason_empty">官方暂无排期</string>
+    <string name="following_calendar_reason_invalid">排期数据异常</string>
+    <string name="following_calendar_reason_rate">请求受限</string>
+    <string name="following_calendar_local_summary">S%1$d · 已看到 E%2$d · 本季 %3$d/%4$d 集</string>
+    <string name="following_calendar_attribution">数据来源 TMDB</string>
+    <string name="following_calendar_hint">点选日期查看当天排期</string>
+    <string name="following_calendar_notice_filtered">“%1$s”不在当前筛选（%2$s）下，筛选已保留。</string>
+    <string name="following_calendar_day_desc">%1$s，%2$d 集</string>
 </resources>

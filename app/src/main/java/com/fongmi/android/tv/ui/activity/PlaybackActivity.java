@@ -52,6 +52,7 @@ import com.fongmi.android.tv.player.exo.ExoOutputModeManager;
 import com.fongmi.android.tv.player.exo.ExoOutputModePolicy;
 import com.fongmi.android.tv.player.exo.ExoUtil;
 import com.fongmi.android.tv.plugin.PluginHostEvents;
+import com.fongmi.android.tv.server.Server;
 import com.fongmi.android.tv.service.PlaybackService;
 import com.fongmi.android.tv.setting.PlaybackPerformanceSetting;
 import com.fongmi.android.tv.player.exo.ass.ExoAssSession;
@@ -164,14 +165,31 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
      *
      * <p>所以只要服务还在，退出就必须由服务自己停播：归属方关停服务，非归属方也让服务停播并撤掉
      * 前台通知，避免退出被迟到的会话状态吞掉。控制器只保留为「服务不可用」时的兜底。
+     *
+     * <p>另外，{@code mService == null} 只说明本页还没连上（或已经解绑），不代表服务不存在：
+     * 播放服务是单实例，{@link Server} 里仍然握着它。此时不能只靠控制器兜底，必须回退到全局服务，
+     * 否则「刚进播放页就退出」「连不上服务」这两条路径会把声音留在后台。
      */
     protected void stopPlayback() {
-        if (mService == null) {
+        PlaybackService service = mService != null ? mService : Server.get().getService();
+        if (service == null) {
             if (mController != null) mController.stop();
             return;
         }
-        if (isOwner()) mService.shutdown();
-        else mService.suspend();
+        if (isOwnerOf(service)) service.shutdown();
+        else service.suspend();
+    }
+
+    /**
+     * 本页是否拥有 {@code service} 上的当前会话。
+     *
+     * <p>本页已连上服务时用 {@link #isOwner()}；只能拿到全局服务时（本页还没连上），
+     * 改用同一套会话等价判定去比对本页的归属令牌与服务当前播放的 key。
+     */
+    private boolean isOwnerOf(PlaybackService service) {
+        if (mService != null) return isOwner();
+        PlayerManager manager = service.player();
+        return PlaybackOwnershipKeys.sameSession(activePlaybackKey(), manager == null ? null : manager.getKey());
     }
 
     protected void updateNavigationKey() {
@@ -1006,6 +1024,10 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
             }
             case SHUTDOWN -> mService.shutdown();
             case DETACH -> {
+                // 非归属方、又没有别的消费方：会话已经没人接手。必须由服务自己停播，
+                // 否则活动一销毁播放器就留在后台继续出声，通知栏也一直显示播放中。
+                // 这里不能什么都不做——DETACH 的前提正是「没有别人会接手」。
+                mService.suspend();
             }
         }
     }

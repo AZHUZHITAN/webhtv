@@ -14,12 +14,26 @@ public final class GithubProxy {
     public static final String MODE_FULL_URL = "full_url";
     public static final String MODE_STRIP_SCHEME = "strip_scheme";
 
+    /**
+     * 内置加速源白名单（2026-12-20 实测刷新）。
+     * 来源：https://git.hiwiki.org/zh-CN/mirrors 的 71 个镜像列表，
+     * 逐个用「代理 + raw.githubusercontent.com/.../gradle.properties」与
+     * 「代理 + 真实 release 资产」交叉实测两轮，只有两轮都返回真实内容（160B / 8397B）
+     * 的节点才会留下，并按两轮平均延迟排序。
+     * 本轮剔除：slink.ltd（已被域名出售页接管，返回 200 但内容不是目标文件）、
+     * github.ednovas.xyz（两轮均超时）、ghfile.geekertao.top（302 跳到 gh.dpik.top）、
+     * ghfast.top（301 跳官网）、ghproxy.net（超时），以及第二轮超时/内容不符的节点。
+     */
     private static final String[] BUILT_IN = {
             DEFAULT,
-            "https://ghfast.top/",
-            "https://99z.top/",
-            "https://proxy.v2gh.com/",
-            "https://proxy.api.030101.xyz/"
+            "https://g.blfrp.cn/",
+            "https://gh.sixyin.com/",
+            "https://github.tbap.top/",
+            "https://xsadwsd.kdns.fr/",
+            "https://wget.la/",
+            "https://fastgit.cc/",
+            "https://github.cnxiaobai.com/",
+            "https://ghproxy.imciel.com/"
     };
 
     private GithubProxy() {

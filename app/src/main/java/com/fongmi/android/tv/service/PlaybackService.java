@@ -64,6 +64,18 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
     private static final SessionCommand COMMAND_REPEAT = new SessionCommand(ActionEvent.REPEAT, Bundle.EMPTY);
     private static final long AUDIO_HISTORY_SYNC_INTERVAL = 5000L;
 
+    /**
+     * 播放服务实例是否存活。
+     *
+     * <p>它表达的是「服务实例」，不是「播放会话」：{@link #shutdown()} 只是请求销毁服务，
+     * 只要还有绑定方（迷你播放器、外部浏览器）实例就会继续活着，而播放会话其实已经结束。
+     *
+     * <p>旧实现把这两件事塞进同一个 static 标志——{@code shutdown()} 会顺手把它清零，于是
+     * 实例活着但标志已经是 false：第二次 {@code shutdown()} 直接命中 {@code if (!running) return}
+     * 整段跳过，播放器留在后台继续出声；{@link #isPlayerAvailable()} 也跟着判假，通知栏的
+     * 停止键与 {@code dispatchStop()} 全都变成空操作。现在标志只跟实例生命周期走，
+     * 停播一律以实例自身的播放器状态为准。
+     */
     private static volatile boolean running;
 
     private final List<PlayerCallback> playerCallbacks = new CopyOnWriteArrayList<>();
@@ -307,7 +319,9 @@ private AudioHistory.Record audioHistoryRecord;
     @Override
     public void onDestroy() {
         if (SpiderDebug.isEnabled()) SpiderDebug.log("playback-lifecycle", "service destroy before %s", serviceState());
-        running = false;
+        // 只有当自己仍是当前实例时才清存活标志：旧实例的 onDestroy 可能比新实例的 onCreate 更晚，
+        // 那样会把新实例的存活状态一起清掉，新实例随即失去停播能力。
+        if (Server.get().getService() == this) running = false;
         releaseOriginLease();
         syncAudioHistoryProgress(true);
         clearAudioHistoryRecord();
@@ -330,6 +344,8 @@ private AudioHistory.Record audioHistoryRecord;
     private void stopAndClear() {
         syncAudioHistoryProgress(true);
         clearAudioHistoryRecord();
+        // 引擎已经释放时不能再碰它：shutdown() 可能被重复调用，也可能落在 onDestroy 之后。
+        if (player == null || player.isReleased()) return;
         PlaybackEventCollector.get().onStop(player);
         player.stop();
         player.clearMediaItems();
@@ -343,15 +359,20 @@ private AudioHistory.Record audioHistoryRecord;
     }
 
     public void shutdown() {
-        if (!running) return;
         if (SpiderDebug.isEnabled()) SpiderDebug.log("playback-lifecycle", "service shutdown %s", serviceState());
-        running = false;
+        // 这里不再清 running，也不再提前 return：
+        // running 是「实例是否存活」的标志，而 stopSelf() 只是请求销毁，仍有绑定方时实例会继续活着。
+        // 提前 return 会让同一个实例上的第二次 shutdown 变成空操作——播放器不停，音频留在后台；
+        // 提前清标志则会让本实例彻底失去停播能力（通知栏停止键、dispatchStop 都判假）。
+        // 停播只以实例自身的播放器状态为准。
         keepAlive = false;
         releaseOriginLease();
         syncAudioHistoryProgress(true);
         clearAudioHistoryRecord();
-        player.prepareTerminalRelease();
-        stopAndClear();
+        if (player != null && !player.isReleased()) {
+            player.prepareTerminalRelease();
+            stopAndClear();
+        }
         removeForeground();
         stopSelf();
     }
