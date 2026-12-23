@@ -1,5 +1,16 @@
 # WebHTV 更新说明
 
+## v5.6.66（versionCode 626）
+
+发布日期：2026-12-24
+
+修复（更新通道）：
+
+- 更新检测优先读取常驻标签 `update-channel` 下的清单，此前该 Release 不存在，每次检测都回退到 `releases/latest/download/…`，容易命中 CDN/代理的旧缓存而拿到上一版清单（表现为更新后版本仍是 5.6.64/624）。本次发布同时把双端清单一并写入 `update-channel` 通道，后续每次发版都会同步覆盖，更新检测不再依赖易缓存的 `latest` 路径。
+- 重新以 626 / 5.6.66 编译双端 APK 并替换发布资产，确保 JSON、APK 与 GitHub Release 资产版本完全一致。
+
+版本：5.6.65/625 → 5.6.66/626；TV=armeabi-v7a、手机=arm64-v8a 双端 R8 Release 同步。
+
 ## v5.6.65（versionCode 625）
 
 发布日期：2026-12-24

@@ -168,21 +168,61 @@ def main():
         if not os.path.isfile(fpath):
             raise SystemExit("资产缺失: " + rel_path)
         size = os.path.getsize(fpath)
-        if name in existing and existing[name]["size"] == size:
+        with open(fpath, "rb") as f:
+            data = f.read()
+        digest = "sha256:" + hashlib.sha256(data).hexdigest()
+        if name in existing and existing[name].get("digest") == digest:
             print("  skip       : %s (%.1f MB, already uploaded)" % (name, size / 1024 / 1024))
             continue
         if name in existing:
-            # 同名但大小不一致 -> 删除旧资产再传
+            # 内容不一致（同名同大小也可能内容不同）-> 删除旧资产再传
             request(API + "/releases/assets/" + str(existing[name]["id"]), token, method="DELETE")
-        with open(fpath, "rb") as f:
-            data = f.read()
         upload_url = "%s/releases/%s/assets?name=%s" % (
             UPLOAD, rel["id"], urllib.parse.quote(name))
         asset, _ = request(upload_url, token, data, content_type="application/octet-stream",
                            retries=4, timeout=600)
         print("  uploaded   : %s (%.1f MB, id %s)" % (name, size / 1024 / 1024, asset["id"]))
 
+    # 更新检测主通道：客户端优先读 releases/download/update-channel/<manifest>.json，
+    # 该 Release 不存在时会回退到易被 CDN/代理缓存的 releases/latest/download，从而拿到旧清单。
+    sync_update_channel(token)
+
     print("DONE: %s" % rel["html_url"])
+
+
+def sync_update_channel(token):
+    """把双端清单同步到常驻 update-channel 通道（预发布标记，避免影响 releases/latest）。"""
+    tag = "update-channel"
+    try:
+        rel, _ = request(API + "/releases/tags/" + tag, token)
+    except RuntimeError as e:
+        if "HTTP 404" not in str(e):
+            raise
+        rel, _ = request(API + "/releases", token, {
+            "tag_name": tag, "name": tag,
+            "body": "更新检测常驻清单通道，由发布脚本自动覆盖，请勿手工修改。",
+            "draft": False, "prerelease": True,
+        })
+    existing = {a["name"]: a for a in rel.get("assets", [])}
+    for rel_path, name in [
+        ("Release/leanback-armeabi_v7a.json", "leanback-armeabi_v7a.json"),
+        ("Release/mobile-arm64_v8a.json", "mobile-arm64_v8a.json"),
+    ]:
+        fpath = os.path.join(ROOT, rel_path)
+        with open(fpath, "rb") as f:
+            data = f.read()
+        digest = "sha256:" + hashlib.sha256(data).hexdigest()
+        current = existing.get(name)
+        if current is not None and current.get("digest") == digest:
+            print("  channel    : %s already current" % name)
+            continue
+        if current is not None:
+            request(API + "/releases/assets/" + str(current["id"]), token, method="DELETE")
+        upload_url = "%s/releases/%s/assets?name=%s" % (
+            UPLOAD, rel["id"], urllib.parse.quote(name))
+        request(upload_url, token, data, content_type="application/octet-stream",
+                retries=4, timeout=120)
+        print("  channel    : %s updated" % name)
 
 
 if __name__ == "__main__":
