@@ -156,12 +156,20 @@ def main():
     print("release     : %s (%s), body updated" % (tag, "created" if created else "reused"))
 
     # --- 4. 上传资产（明确不含源码 zip）---
-    assets = [
-        ("Release/apk/leanback-armeabi_v7a.apk", "leanback-armeabi_v7a.apk"),
-        ("Release/apk/mobile-arm64_v8a.apk", "mobile-arm64_v8a.apk"),
-        ("Release/leanback-armeabi_v7a.json", "leanback-armeabi_v7a.json"),
-        ("Release/mobile-arm64_v8a.json", "mobile-arm64_v8a.json"),
-    ]
+    # APK 用清单里的带版本号文件名（如 leanback-armeabi_v7a-5.6.66.apk），
+    # 避免与旧版本同名文件命中代理缓存，或被手机里旧下载文件覆盖安装。
+    assets = []
+    legacy_names = set()
+    for local_apk, manifest in [
+        ("Release/apk/leanback-armeabi_v7a.apk", "Release/leanback-armeabi_v7a.json"),
+        ("Release/apk/mobile-arm64_v8a.apk", "Release/mobile-arm64_v8a.json"),
+    ]:
+        meta = json.load(open(os.path.join(ROOT, manifest), encoding="utf-8"))
+        apk_name = meta.get("apk") or os.path.basename(local_apk)
+        assets.append((local_apk, apk_name))
+        if apk_name != os.path.basename(local_apk):
+            legacy_names.add(os.path.basename(local_apk))
+        assets.append((manifest, os.path.basename(manifest)))
     existing = {a["name"]: a for a in rel.get("assets", [])}
     for rel_path, name in assets:
         fpath = os.path.join(ROOT, rel_path)
@@ -182,6 +190,12 @@ def main():
         asset, _ = request(upload_url, token, data, content_type="application/octet-stream",
                            retries=4, timeout=600)
         print("  uploaded   : %s (%.1f MB, id %s)" % (name, size / 1024 / 1024, asset["id"]))
+    new_names = {name for _, name in assets}
+    for legacy in legacy_names - new_names:
+        old = existing.get(legacy)
+        if old is not None:
+            request(API + "/releases/assets/" + str(old["id"]), token, method="DELETE")
+            print("  removed    : legacy asset %s" % legacy)
 
     # 更新检测主通道：客户端优先读 releases/download/update-channel/<manifest>.json，
     # 该 Release 不存在时会回退到易被 CDN/代理缓存的 releases/latest/download，从而拿到旧清单。
