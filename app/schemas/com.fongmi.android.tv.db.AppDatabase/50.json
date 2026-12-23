@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "database": {
     "version": 50,
-    "identityHash": "e6ee7e60566a7d356a341623104ccac7",
+    "identityHash": "6d2619a33c1d0bc79322c74af8292505",
     "entities": [
       {
         "tableName": "Keep",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`key` TEXT NOT NULL, `siteName` TEXT, `vodName` TEXT, `vodPic` TEXT, `createTime` INTEGER NOT NULL, `type` INTEGER NOT NULL, `cid` INTEGER NOT NULL, PRIMARY KEY(`key`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`key` TEXT NOT NULL, `siteName` TEXT, `vodName` TEXT, `vodPic` TEXT, `createTime` INTEGER NOT NULL, `type` INTEGER NOT NULL, `cid` INTEGER NOT NULL, `episodeRemarks` TEXT DEFAULT '', `episodeUrl` TEXT DEFAULT '', `episodeNumber` INTEGER NOT NULL DEFAULT 0, `position` INTEGER NOT NULL DEFAULT 0, `duration` INTEGER NOT NULL DEFAULT 0, `vodFlag` TEXT DEFAULT '', `mediaType` TEXT DEFAULT '', `tmdbId` INTEGER NOT NULL DEFAULT 0, `tmdbSeasonNumber` INTEGER NOT NULL DEFAULT 0, `tmdbEpisodeNumber` INTEGER NOT NULL DEFAULT 0, `progressTime` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`key`))",
         "fields": [
           {
             "fieldPath": "key",
@@ -46,6 +46,79 @@
             "columnName": "cid",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "episodeRemarks",
+            "columnName": "episodeRemarks",
+            "affinity": "TEXT",
+            "defaultValue": "''"
+          },
+          {
+            "fieldPath": "episodeUrl",
+            "columnName": "episodeUrl",
+            "affinity": "TEXT",
+            "defaultValue": "''"
+          },
+          {
+            "fieldPath": "episodeNumber",
+            "columnName": "episodeNumber",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "position",
+            "columnName": "position",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "duration",
+            "columnName": "duration",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "vodFlag",
+            "columnName": "vodFlag",
+            "affinity": "TEXT",
+            "defaultValue": "''"
+          },
+          {
+            "fieldPath": "mediaType",
+            "columnName": "mediaType",
+            "affinity": "TEXT",
+            "defaultValue": "''"
+          },
+          {
+            "fieldPath": "tmdbId",
+            "columnName": "tmdbId",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "tmdbSeasonNumber",
+            "columnName": "tmdbSeasonNumber",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "tmdbEpisodeNumber",
+            "columnName": "tmdbEpisodeNumber",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "progressTime",
+            "columnName": "progressTime",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -177,7 +250,7 @@
       },
       {
         "tableName": "Config",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `type` INTEGER NOT NULL, `time` INTEGER NOT NULL, `url` TEXT, `interfaceKey` TEXT, `urlsJson` TEXT, `legacyConfigKeysJson` TEXT, `addressMatchAliasesJson` TEXT, `identityResolutionState` TEXT, `json` TEXT, `name` TEXT, `logo` TEXT, `home` TEXT, `parse` TEXT, `syncIdentity` TEXT DEFAULT '', `syncAddressAliasesJson` TEXT DEFAULT '[]')",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `type` INTEGER NOT NULL, `time` INTEGER NOT NULL, `url` TEXT, `interfaceKey` TEXT, `urlsJson` TEXT, `legacyConfigKeysJson` TEXT, `addressMatchAliasesJson` TEXT, `identityResolutionState` TEXT, `json` TEXT, `name` TEXT, `logo` TEXT, `home` TEXT, `parse` TEXT)",
         "fields": [
           {
             "fieldPath": "id",
@@ -251,18 +324,6 @@
             "fieldPath": "parse",
             "columnName": "parse",
             "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "syncIdentity",
-            "columnName": "syncIdentity",
-            "affinity": "TEXT",
-            "defaultValue": "''"
-          },
-          {
-            "fieldPath": "syncAddressAliasesJson",
-            "columnName": "syncAddressAliasesJson",
-            "affinity": "TEXT",
-            "defaultValue": "'[]'"
           }
         ],
         "primaryKey": {
@@ -745,71 +806,11 @@
             "createSql": "CREATE INDEX IF NOT EXISTS `index_TmdbSeasonProgress_cid_sourceHistoryKey` ON `${TABLE_NAME}` (`cid`, `sourceHistoryKey`)"
           }
         ]
-      },
-      {
-        "tableName": "HistoryDeletionEvent",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `sourceId` TEXT NOT NULL, `configType` INTEGER NOT NULL, `scope` TEXT NOT NULL, `historyKey` TEXT NOT NULL, `siteKey` TEXT NOT NULL, `vodId` TEXT NOT NULL, `deletedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))",
-        "fields": [
-          {
-            "fieldPath": "id",
-            "columnName": "id",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "sourceId",
-            "columnName": "sourceId",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "configType",
-            "columnName": "configType",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "scope",
-            "columnName": "scope",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "historyKey",
-            "columnName": "historyKey",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "siteKey",
-            "columnName": "siteKey",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "vodId",
-            "columnName": "vodId",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "deletedAt",
-            "columnName": "deletedAt",
-            "affinity": "INTEGER",
-            "notNull": true
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": false,
-          "columnNames": [
-            "id"
-          ]
-        }
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'e6ee7e60566a7d356a341623104ccac7')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '6d2619a33c1d0bc79322c74af8292505')"
     ]
   }
 }

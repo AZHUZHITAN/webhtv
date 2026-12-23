@@ -4,8 +4,6 @@ import android.annotation.SuppressLint;
 
 import androidx.collection.ArrayMap;
 import androidx.annotation.NonNull;
-
-import com.github.catvod.utils.Auth;
 import androidx.annotation.Nullable;
 
 import com.github.catvod.net.interceptor.AuthInterceptor;
@@ -51,11 +49,6 @@ public class OkHttp {
     private OkHttpClient client;
     private OkHttpClient player;
     private OkDns dns;
-
-    public static Call.Factory withAuth(Call.Factory client, Auth.Context auth) {
-        if (auth == null) return client;
-        return request -> client.newCall(request.newBuilder().tag(Auth.Context.class, auth).build());
-    }
 
     public static OkHttp get() {
         return Loader.INSTANCE;
@@ -107,14 +100,13 @@ public class OkHttp {
 
     public static synchronized OkHttpClient client() {
         if (get().client != null) return get().client;
-        return get().client = getBuilder().addInterceptor(new ProxyRedirectInterceptor(selector())).build();
+        return get().client = getBuilder().build();
     }
 
     public static synchronized OkHttpClient player() {
         if (get().player != null) return get().player;
         return get().player = getBuilder()
                 .addInterceptor(new KuaishouMediaFallbackInterceptor())
-                .addInterceptor(new ProxyRedirectInterceptor(selector()))
                 .eventListenerFactory(call -> SpiderDebug.isEnabled() ? new DebugEventListener() : EventListener.NONE)
                 .build();
     }
@@ -128,12 +120,7 @@ public class OkHttp {
     }
 
     public static OkHttpClient noRedirect(long timeout) {
-        return withoutRedirects(client().newBuilder().connectTimeout(timeout, TimeUnit.MILLISECONDS).readTimeout(timeout, TimeUnit.MILLISECONDS).writeTimeout(timeout, TimeUnit.MILLISECONDS)).build();
-    }
-
-    public static OkHttpClient.Builder withoutRedirects(OkHttpClient.Builder builder) {
-        builder.interceptors().removeIf(item -> item instanceof ProxyRedirectInterceptor);
-        return builder.followRedirects(false).followSslRedirects(false);
+        return client().newBuilder().connectTimeout(timeout, TimeUnit.MILLISECONDS).readTimeout(timeout, TimeUnit.MILLISECONDS).writeTimeout(timeout, TimeUnit.MILLISECONDS).followRedirects(false).followSslRedirects(false).build();
     }
 
     public static OkHttpClient client(boolean redirect, long timeout) {
@@ -257,7 +244,7 @@ public class OkHttp {
         HttpLoggingInterceptor logging = new HttpLoggingInterceptor().setLevel(HttpLoggingInterceptor.Level.BODY);
         builder.proxyAuthenticator(authenticator());
         //builder.addNetworkInterceptor(logging);
-        builder.proxySelector(selector()).followRedirects(false);
+        builder.proxySelector(selector());
         return builder;
     }
 

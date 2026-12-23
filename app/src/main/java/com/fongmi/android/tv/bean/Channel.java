@@ -1,6 +1,5 @@
 package com.fongmi.android.tv.bean;
 
-import com.github.catvod.utils.Auth;
 import android.text.TextUtils;
 import android.view.View;
 import android.view.ViewGroup;
@@ -33,16 +32,6 @@ import java.util.Objects;
 
 public class Channel {
 
-    private transient Auth.Context auth;
-
-    public Auth.Context getAuth() {
-        return auth;
-    }
-
-    public void setAuth(Auth.Context auth) {
-        this.auth = auth;
-    }
-
     @SerializedName("urls")
     private List<String> urls;
     @SerializedName("number")
@@ -69,8 +58,6 @@ public class Channel {
     private String tvgName;
     @SerializedName("catchup")
     private Catchup catchup;
-    @SerializedName("timeshift")
-    private Timeshift timeshift;
     @SerializedName("header")
     @JsonAdapter(HeaderAdapter.class)
     private Map<String, String> header;
@@ -86,15 +73,6 @@ public class Channel {
     private List<Epg> dataList;
 
     public Channel() {
-    }
-
-    @Nullable
-    public Timeshift getTimeshift() {
-        return timeshift;
-    }
-
-    public void setTimeshift(@Nullable Timeshift timeshift) {
-        this.timeshift = timeshift;
     }
 
     public Channel(String name) {
@@ -379,7 +357,6 @@ public class Channel {
     }
 
     public void live(Live live) {
-        this.auth = live.getAuth();
         if (!live.getUa().isEmpty() && getUa().isEmpty()) setUa(live.getUa());
         if (!live.getClick().isEmpty() && getClick().isEmpty()) setClick(live.getClick());
         if (!live.getHeader().isEmpty() && getHeader().isEmpty()) setHeader(live.getHeader());
@@ -399,8 +376,6 @@ public class Channel {
     }
 
     public Channel copy(Channel item) {
-        setAuth(item.getAuth());
-        setTimeshift(item.getTimeshift());
         setCatchup(item.getCatchup());
         setReferer(item.getReferer());
         setTvgName(item.getTvgName());
@@ -424,7 +399,6 @@ public class Channel {
 
     public Result result() {
         Result result = new Result();
-        result.setTimeshift(getTimeshift());
         result.setDrm(getDrm());
         result.setUrl(getCurrent());
         result.setClick(getClick());

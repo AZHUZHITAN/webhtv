@@ -24,6 +24,7 @@ import com.fongmi.android.tv.utils.Github;
 import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.ResUtil;
 import com.fongmi.android.tv.utils.Task;
+import com.fongmi.android.tv.update.UpdateCheckFrequency;
 import com.fongmi.android.tv.update.HttpUpdateTransfer;
 import com.fongmi.android.tv.update.OciArtifact;
 import com.fongmi.android.tv.update.OciMirror;
@@ -124,6 +125,43 @@ public class Updater implements UpdateTransfer.Callback, UpdateListener {
         }
         if (!Setting.getUpdate()) return;
         Task.execute(() -> doInBackground(activity, forceCheck));
+    }
+
+    /**
+     * 启动期的自动检测：按用户设定的频率执行一次版本检测。
+     *
+     * <p>此前「自动检测更新」开关只守在 {@link #start} 里，而全仓唯一的调用点是关于页的
+     * 「检查更新」按钮（force=true），于是打开开关后没有任何路径会真正跑检测 ——
+     * 这就是用户反馈「开启后没有自动执行」的原因。
+     *
+     * <p>频率策略（每次启动 / 每天 N 次 / 仅手动）与计数持久化在 Setting，
+     * 跨天自动归零。这里与 {@link #start} 共用同一份配额判定，
+     * 避免「启动检测」和「手动检测」各算一份导致超频。
+     */
+    public void autoCheck(FragmentActivity activity) {
+        if (activity == null || activity.isFinishing()) return;
+        if (!Setting.getUpdate()) return;
+        if (!consumeAutoCheckQuota()) return;
+        bind(activity);
+        Task.execute(() -> doInBackground(activity, false));
+    }
+
+    /**
+     * 按频率策略消耗一次自动检测配额。
+     *
+     * <p>跨天时计数归零重开；同一天内达到上限就不再检测，避免频繁打扰用户。
+     */
+    private boolean consumeAutoCheckQuota() {
+        UpdateCheckFrequency frequency = Setting.getUpdateFrequency();
+        if (frequency == UpdateCheckFrequency.MANUAL) return false;
+        long now = System.currentTimeMillis();
+        int day = Setting.getUpdateCheckDay();
+        int count = Setting.getUpdateCheckCount();
+        if (!frequency.shouldCheck(now, day, count)) return false;
+        int currentDay = UpdateCheckFrequency.currentDay(now);
+        Setting.putUpdateCheckDay(currentDay);
+        Setting.putUpdateCheckCount(day == currentDay ? count + 1 : 1);
+        return true;
     }
 
     public void resume(FragmentActivity activity) {

@@ -25,9 +25,6 @@ public final class ShortDramaQueueCoordinator {
     private Session session;
     private int currentIndex = -1;
     private QueueItem queued;
-    private ExplicitClaim explicitClaim;
-
-    public record ExplicitClaim(long generation, String mediaId) {}
 
     /** Starts a new session and invalidates all work belonging to the previous one. */
     public synchronized Snapshot begin(Session nextSession) {
@@ -36,7 +33,6 @@ public final class ShortDramaQueueCoordinator {
         session = nextSession;
         currentIndex = nextSession.currentIndex();
         queued = null;
-        explicitClaim = null;
         return snapshotLocked();
     }
 
@@ -46,7 +42,6 @@ public final class ShortDramaQueueCoordinator {
         session = null;
         currentIndex = -1;
         queued = null;
-        explicitClaim = null;
         return generation;
     }
 
@@ -81,30 +76,12 @@ public final class ShortDramaQueueCoordinator {
      */
     public synchronized Transition onMediaItemTransition(
             long eventGeneration, String mediaId, TransitionReason reason) {
-        if (reason != TransitionReason.AUTO || queued == null || explicitClaim != null) return null;
+        if (reason != TransitionReason.AUTO || queued == null) return null;
         if (eventGeneration != generation || !Objects.equals(mediaId, queued.mediaId())) return null;
         Episode previous = currentEpisodeLocked();
         QueueItem consumed = queued;
         currentIndex = consumed.episode().index();
         queued = null;
-        return new Transition(generation, previous, consumed.episode(), nextRequestLocked());
-    }
-
-    public synchronized ExplicitClaim claimExplicitNext(long eventGeneration, String mediaId) {
-        if (queued == null || explicitClaim != null || eventGeneration != generation
-                || !Objects.equals(mediaId, queued.mediaId())) return null;
-        explicitClaim = new ExplicitClaim(generation, mediaId);
-        return explicitClaim;
-    }
-
-    public synchronized Transition commitExplicitNext(ExplicitClaim claim) {
-        if (claim == null || claim != explicitClaim || queued == null || claim.generation() != generation
-                || !Objects.equals(claim.mediaId(), queued.mediaId())) return null;
-        Episode previous = currentEpisodeLocked();
-        QueueItem consumed = queued;
-        currentIndex = consumed.episode().index();
-        queued = null;
-        explicitClaim = null;
         return new Transition(generation, previous, consumed.episode(), nextRequestLocked());
     }
 
@@ -149,7 +126,7 @@ public final class ShortDramaQueueCoordinator {
 
     public enum MediaKind {
         HLS,
-        PROGRESSIVE_HTTP
+        PROGRESSIVE_MP4
     }
 
     public static final class Session {

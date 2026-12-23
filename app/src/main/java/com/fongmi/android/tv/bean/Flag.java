@@ -20,17 +20,14 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.TreeMap;
 
 public class Flag implements Parcelable, Diffable<Flag> {
-    private static final int EPISODE_INDEX_MIN = 128;
 
     @Attribute(name = "flag", required = false)
     @SerializedName("flag")
@@ -103,15 +100,11 @@ public class Flag implements Parcelable, Diffable<Flag> {
 
     public void setEpisodes(String url) {
         String[] urls = splitEpisodes(url);
-        List<Episode> items = getEpisodes();
-        Set<Episode> seen = urls.length >= EPISODE_INDEX_MIN ? new HashSet<>(items) : null;
         for (int i = 0; i < urls.length; i++) {
             String[] split = urls[i].split("\\$", 2);
-            boolean generated = !(split.length > 1 && !split[0].isEmpty());
-            String name = !generated ? split[0].trim() : String.format(Locale.getDefault(), "%02d", i + 1);
-            Episode episode = Episode.create(name, split.length > 1 ? split[1] : urls[i]);
-            episode.setGeneratedLabel(generated);
-            if (seen == null ? !items.contains(episode) : seen.add(episode)) items.add(episode);
+            String number = String.format(Locale.getDefault(), "%02d", i + 1);
+            Episode episode = split.length > 1 ? Episode.create(split[0].isEmpty() ? number : split[0].trim(), split[1]) : Episode.create(number, urls[i]);
+            if (!getEpisodes().contains(episode)) getEpisodes().add(episode);
         }
     }
 
@@ -189,18 +182,15 @@ public class Flag implements Parcelable, Diffable<Flag> {
     public Episode find(String remarks, boolean strict) {
         if (getEpisodes().isEmpty()) return null;
         if (getEpisodes().size() == 1) return getEpisodes().get(0);
-        Episode episode = findByName(remarks);
-        if (episode != null) return episode;
-        return isPositionValid() ? getEpisodes().get(getPosition()) : strict ? null : getEpisodes().get(0);
-    }
-
-    public Episode findByName(String name) {
-        if (name == null || name.isEmpty() || getEpisodes().isEmpty()) return null;
-        int number = Util.getEpisodeNumber(name);
+        int number = Util.getEpisodeNumber(remarks);
         return getEpisodes().stream()
-                .map(episode -> new Episode.Rule(episode, episode.getScore(name, number)))
+                .map(episode -> new Episode.Rule(episode, episode.getScore(remarks, number)))
                 .filter(Episode.Rule::find).max(Comparator.comparingInt(Episode.Rule::score)).map(Episode.Rule::episode)
-                .orElse(null);
+                .orElseGet(() -> {
+                    if (isPositionValid()) return getEpisodes().get(getPosition());
+                    if (strict || getEpisodes().isEmpty()) return null;
+                    return getEpisodes().get(0);
+                });
     }
 
     private boolean isPositionValid() {
@@ -272,7 +262,6 @@ public class Flag implements Parcelable, Diffable<Flag> {
     public void mergeEpisodes(List<Episode> items, boolean rev) {
         if (items == null || items.isEmpty()) return;
         if (items == getEpisodes()) return;
-        Episode selected = isPositionValid() ? getEpisodes().get(getPosition()) : null;
         IdentityHashMap<Episode, Episode> byIdentity = new IdentityHashMap<>();
         Map<String, Episode> byUrl = new HashMap<>();
         Map<Episode, Episode> byValue = new HashMap<>();
@@ -294,9 +283,7 @@ public class Flag implements Parcelable, Diffable<Flag> {
                 mergeEpisode(target, item);
                 continue;
             }
-            if (byValue.containsKey(item)) continue;
             toAdd.add(item);
-            byValue.put(item, item);
         }
         if (!toAdd.isEmpty()) {
             if (rev) {
@@ -305,8 +292,6 @@ public class Flag implements Parcelable, Diffable<Flag> {
             } else {
                 getEpisodes().addAll(toAdd);
             }
-            if (selected != null) setPosition(indexOf(selected));
-            else if (isPositionValid()) setPosition(-1);
         }
     }
 

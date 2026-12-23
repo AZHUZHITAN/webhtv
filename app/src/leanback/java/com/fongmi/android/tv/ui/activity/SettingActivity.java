@@ -13,6 +13,7 @@ import com.fongmi.android.tv.Updater;
 import com.fongmi.android.tv.api.config.LiveConfig;
 import com.fongmi.android.tv.api.config.VodConfig;
 import com.fongmi.android.tv.api.config.WallConfig;
+import com.fongmi.android.tv.bean.BackupScope;
 import com.fongmi.android.tv.bean.Config;
 import com.fongmi.android.tv.bean.Live;
 import com.fongmi.android.tv.bean.Site;
@@ -32,6 +33,7 @@ import com.fongmi.android.tv.ui.dialog.AppearanceDialog;
 import com.fongmi.android.tv.ui.dialog.DohDialog;
 import com.fongmi.android.tv.ui.dialog.HistoryDialog;
 import com.fongmi.android.tv.ui.dialog.LiveDialog;
+import com.fongmi.android.tv.ui.dialog.BackupScopeDialog;
 import com.fongmi.android.tv.ui.dialog.RestoreDialog;
 import com.fongmi.android.tv.ui.dialog.BackupProgressDialog;
 import com.fongmi.android.tv.ui.dialog.SiteDialog;
@@ -117,6 +119,39 @@ public class SettingActivity extends BaseActivity implements ConfigListener, Sit
     }
 
     @Override
+    protected void onBackInvoked() {
+        // 用户定稿：设置页按返回先把焦点送回左侧第一项「点播」，再按一次才退出。
+        // 否则从下方菜单按返回时焦点会停在原处或直接退出，与截图期待不一致。
+        if (mBinding != null && !isVodFocused()) {
+            scrollRootToTop();
+            mBinding.vod.requestFocus();
+            return;
+        }
+        super.onBackInvoked();
+    }
+
+    private boolean isVodFocused() {
+        android.view.View focus = getCurrentFocus();
+        while (focus != null) {
+            if (focus == mBinding.vod) return true;
+            android.view.ViewParent parent = focus.getParent();
+            focus = parent instanceof android.view.View ? (android.view.View) parent : null;
+        }
+        return false;
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // 从子设置页（去广告/播放/字幕等）按返回回到本页时，把焦点明确送回左侧菜单
+        // 「点播」。系统默认会保留子页返回时的焦点位置或落到首个可聚焦控件，
+        // 与用户来时的位置不符。post 到布局完成后再聚焦，避免过早聚焦被覆盖。
+        if (mBinding != null) mBinding.vod.post(() -> {
+            if (!isFinishing() && !isDestroyed() && mBinding != null) mBinding.vod.requestFocus();
+        });
+    }
+
+    @Override
     protected void initEvent() {
         mBinding.vod.setOnClickListener(this::onVod);
         mBinding.doh.setOnClickListener(this::setDoh);
@@ -129,7 +164,6 @@ public class SettingActivity extends BaseActivity implements ConfigListener, Sit
         mBinding.cache.setOnLongClickListener(this::onCacheManage);
         mBinding.backup.setOnClickListener(this::onBackup);
         mBinding.enhance.setOnClickListener(this::onEnhance);
-        mBinding.detail.setOnClickListener(this::onDetail);
         mBinding.tmdb.setOnClickListener(this::onTmdb);
         mBinding.ai.setOnClickListener(this::onAi);
         mBinding.ad.setOnClickListener(this::onAd);
@@ -248,10 +282,6 @@ public class SettingActivity extends BaseActivity implements ConfigListener, Sit
         SettingEnhanceActivity.start(this);
     }
 
-    private void onDetail(View view) {
-        SettingDetailActivity.start(this);
-    }
-
     private void onTmdb(View view) {
         SettingTmdbActivity.start(this);
     }
@@ -323,12 +353,12 @@ public class SettingActivity extends BaseActivity implements ConfigListener, Sit
      *
      * <p>The full clean runs in the background and reports itself through a notification without
      * opening the panel; the row re-reads itself when the cleanup publishes its change. With cache
-     * management switched off the safe {@link FileUtil#clearCache} path is used, because the panel
+     * management switched off the legacy {@link FileUtil#clearCache} path is kept, because the panel
      * and its cleanup engine belong to the feature that switch turns off.</p>
      */
     private void onCacheClear(View view) {
         if (!CachePolicyStore.isManagementEnabled()) {
-            FileUtil.clearCache(false, new Callback() {
+            FileUtil.clearCache(new Callback() {
                 @Override
                 public void success() {
                     setCacheText();
@@ -364,20 +394,7 @@ public class SettingActivity extends BaseActivity implements ConfigListener, Sit
                 Notify.show(R.string.backup_permission_denied);
                 return;
             }
-            BackupProgressDialog progress = BackupProgressDialog.open(getSupportFragmentManager(), "备份应用数据");
-            AppDatabase.backup(new Callback() {
-                @Override
-                public void success() {
-                    progress.finish();
-                    Notify.show(R.string.backup_success);
-                }
-
-                @Override
-                public void error() {
-                    progress.finish();
-                    Notify.show(R.string.backup_fail);
-                }
-            }, progress::update);
+            showBackupScope();
         });
     }
 
@@ -400,6 +417,28 @@ public class SettingActivity extends BaseActivity implements ConfigListener, Sit
                 }
             }).show(this);
         });
+    }
+
+    /** 「备份」：选择备份范围（全局备份 / 仅备份收藏和播放记录进度）。 */
+    private void showBackupScope() {
+        BackupScopeDialog.show(this, this::runBackup);
+    }
+
+    private void runBackup(BackupScope scope) {
+        BackupProgressDialog progress = BackupProgressDialog.open(getSupportFragmentManager(), scope.isFull() ? "备份应用数据" : "备份收藏和播放进度");
+        AppDatabase.backup(new Callback() {
+            @Override
+            public void success() {
+                progress.finish();
+                Notify.show(R.string.backup_success);
+            }
+
+            @Override
+            public void error() {
+                progress.finish();
+                Notify.show(R.string.backup_fail);
+            }
+        }, progress::update, scope);
     }
 
     private void initConfig() {

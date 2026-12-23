@@ -336,11 +336,6 @@ public class LoaderFailureLoggingTest {
         }
 
         @Implementation
-        protected com.fongmi.chaquo.Spider spider(String api, boolean trackVersion) {
-            return spider(api);
-        }
-
-        @Implementation
         protected com.fongmi.chaquo.Spider spider(String api) {
             return spiders.remove();
         }
@@ -349,15 +344,6 @@ public class LoaderFailureLoggingTest {
     @Implements(com.fongmi.quickjs.crawler.Loader.class)
     public static class JavaScriptFactory {
         static final ArrayDeque<com.fongmi.quickjs.crawler.Spider> spiders = new ArrayDeque<>();
-
-        @Implementation
-        protected void __constructor__() {
-        }
-
-        @Implementation
-        protected com.fongmi.quickjs.crawler.Spider spider(String api, DexClassLoader dex, com.fongmi.quickjs.utils.Module module) {
-            return spider(api, dex);
-        }
 
         @Implementation
         protected com.fongmi.quickjs.crawler.Spider spider(String api, DexClassLoader dex) {

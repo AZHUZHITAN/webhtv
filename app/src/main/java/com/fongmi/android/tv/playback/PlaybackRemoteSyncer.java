@@ -12,11 +12,9 @@ import com.github.catvod.crawler.SpiderDebug;
 import com.github.catvod.net.OkHttp;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 import okhttp3.Request;
@@ -25,66 +23,39 @@ import okhttp3.Response;
 public final class PlaybackRemoteSyncer {
 
     private static final long TIMEOUT_MS = TimeUnit.SECONDS.toMillis(10);
-    private static final Set<String> IN_FLIGHT = new HashSet<>();
+    private static final Runnable PERIODIC = new Runnable() {
+        @Override
+        public void run() {
+            if (!started) return;
+            Task.execute(() -> syncDue(false));
+            if (started) App.post(this, TimeUnit.MINUTES.toMillis(5));
+        }
+    };
     private static volatile boolean started;
-    private static long generation;
-    private static Runnable periodic;
 
     private PlaybackRemoteSyncer() {
     }
 
-    public static synchronized void start() {
+    public static void start() {
         if (started) return;
         started = true;
-        long current = ++generation;
-        periodic = new Runnable() {
-            @Override
-            public void run() {
-                synchronized (PlaybackRemoteSyncer.class) {
-                    if (!started || generation != current) return;
-                    Task.execute(() -> syncDue(false, current));
-                    App.post(this, TimeUnit.MINUTES.toMillis(5));
-                }
-            }
-        };
-        App.post(periodic, TimeUnit.SECONDS.toMillis(3));
-        Task.execute(() -> syncDue(true, current));
+        App.post(PERIODIC, TimeUnit.SECONDS.toMillis(3));
+        Task.execute(() -> syncDue(true));
     }
 
-    public static synchronized void stop() {
+    public static void stop() {
         started = false;
-        generation++;
-        if (periodic != null) App.removeCallbacks(periodic);
-        // Requests are not cancelled, so their claims survive a restart until finally releases them.
+        App.removeCallbacks(PERIODIC);
     }
 
     public static void syncDue(boolean startup) {
         if (!started) return;
-        long current;
-        synchronized (PlaybackRemoteSyncer.class) {
-            current = generation;
-        }
-        syncDue(startup, current);
-    }
-
-    private static void syncDue(boolean startup, long current) {
-        synchronized (PlaybackRemoteSyncer.class) {
-            if (!started || generation != current) return;
-        }
         if (!ViewingRecordSyncStore.isEnabled() || Setting.isIncognito()) return;
         long now = System.currentTimeMillis();
         for (RemoteSyncConfig config : PlaybackRemoteSyncStore.list()) {
-            synchronized (PlaybackRemoteSyncer.class) {
-                if (!started || generation != current) return;
-                if (!config.shouldSyncNow(now, startup) || !IN_FLIGHT.add(config.id)) continue;
-            }
-            try {
-                sync(config.id);
-            } finally {
-                synchronized (PlaybackRemoteSyncer.class) {
-                    IN_FLIGHT.remove(config.id);
-                }
-            }
+            if (!started) return;
+            if (!config.shouldSyncNow(now, startup)) continue;
+            sync(config.id);
         }
     }
 

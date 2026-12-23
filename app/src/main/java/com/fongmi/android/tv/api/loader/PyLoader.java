@@ -3,11 +3,12 @@ package com.fongmi.android.tv.api.loader;
 import android.text.TextUtils;
 
 import com.fongmi.android.tv.App;
-import com.fongmi.android.tv.setting.PreloadSetting;
 import com.fongmi.chaquo.Loader;
 import com.github.catvod.crawler.Spider;
 import com.github.catvod.crawler.SpiderDebug;
+import com.github.catvod.crawler.SpiderNull;
 
+import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -15,33 +16,42 @@ public class PyLoader {
 
     private static final String PY_TAG = "python-spider";
 
-    private final SpiderRegistry spiders;
+    private final ConcurrentHashMap<String, Spider> spiders = new ConcurrentHashMap<>();
+    private final Map<String, LoadSlot> loading = new HashMap<>();
     private final Loader loader;
     private volatile String recent;
-    private record Revision(Spider spider, String api, String digest) {}
-    private final ConcurrentHashMap<String, Revision> revisions = new ConcurrentHashMap<>();
+    private volatile boolean retired;
+    private boolean cleanupStarted;
 
     public PyLoader() {
         this(new Loader());
     }
 
-    PyLoader(PyLoader previous) {
-        this(previous.loader);
-    }
-
     private PyLoader(Loader loader) {
-        spiders = new SpiderRegistry();
         this.loader = loader;
     }
 
-    Runnable retire() {
-        Runnable cleanup = spiders.retire();
-        revisions.clear();
-        recent = null;
-        return cleanup;
+    PyLoader nextGeneration() {
+        return new PyLoader(loader);
     }
 
-    public void clear() { retire().run(); }
+    synchronized void retire() {
+        retired = true;
+    }
+
+    public void clear() {
+        synchronized (this) {
+            if (cleanupStarted) return;
+            retire();
+            cleanupStarted = true;
+        }
+        try {
+            SpiderCleanup.destroy("py-loader", spiders);
+        } finally {
+            spiders.clear();
+            recent = null;
+        }
+    }
 
     public void setRecent(String recent) {
         setRecent("", recent);
@@ -52,15 +62,13 @@ public class PyLoader {
      * {@link BaseLoader#slot(String, String)} 建键，proxy() 又用 recent 查同一张表，
      * 所以 recent 也必须是槽位键，否则桥接配置的 ?do=py 查不到自己或命中激活配置的同名站源。
      */
-    public void setRecent(String namespace, String key) {
-        synchronized (spiders) {
-            if (!spiders.isClosed()) this.recent = BaseLoader.slot(namespace, key);
-        }
+    public synchronized void setRecent(String namespace, String key) {
+        if (!retired) recent = BaseLoader.slot(namespace, key);
     }
 
     /** 缓存键可能带命名空间前缀；对外的"活动插件"仍按脚本自己的 key 报告。 */
     public java.util.Set<String> activeKeys() {
-        return BaseLoader.baseKeys(spiders.activeKeys());
+        return com.fongmi.android.tv.api.loader.BaseLoader.baseKeys(spiders.keySet());
     }
 
     public Spider getSpider(String key, String api, String ext) {
@@ -72,8 +80,34 @@ public class PyLoader {
      * 否则 A、B 两个配置的同名站点会互相串源。空命名空间等于原来的行为。
      */
     public Spider getSpider(String namespace, String key, String api, String ext) {
+        if (retired) return new SpiderNull();
         String slot = BaseLoader.slot(namespace, key);
-        return spiders.get(slot, () -> loader.spider(api, PreloadSetting.isNextEpisodePreload()), spider -> {
+        Spider cached = spiders.get(slot);
+        if (cached != null) return retired ? new SpiderNull() : cached;
+        LoadSlot pending = beginLoad(slot);
+        if (pending == null) return new SpiderNull();
+        try {
+            if (Thread.holdsLock(pending)) throw new IllegalStateException("Recursive update");
+            synchronized (pending) {
+                if (retired) return new SpiderNull();
+                Spider spider = spiders.get(slot);
+                if (spider == null) {
+                    spider = createSpider(key, api, ext);
+                    if (spider == null) return new SpiderNull();
+                    if (!publish(slot, spider)) {
+                        SpiderCleanup.destroy("py-loader", Map.of(slot, spider));
+                        return new SpiderNull();
+                    }
+                }
+                return retired ? new SpiderNull() : spider;
+            }
+        } finally {
+            endLoad(slot, pending);
+        }
+    }
+
+    private Spider createSpider(String key, String api, String ext) {
+        return SpiderInit.create(() -> loader.spider(api), spider -> {
             spider.siteKey = key;
             spider.init(App.get(), normalizeExt(ext));
         }, e -> {
@@ -84,31 +118,21 @@ public class PyLoader {
         });
     }
 
-    byte[] verifiedPreloadScript(String key, String api) {
-        Spider active = spiders.getIfPresent(key);
-        if (!(active instanceof com.fongmi.chaquo.Spider python)) return null;
-        byte[] script = loader.verifiedPreloadScript(python, api);
-        Revision revision = script == null ? null : new Revision(active, api, digest(script));
-        if (!spiders.ifActive(key, active, () -> {
-            if (revision == null) revisions.remove(key);
-            else revisions.put(key, revision);
-        })) return null;
-        return script;
+    private synchronized LoadSlot beginLoad(String key) {
+        if (retired) return null;
+        LoadSlot pending = loading.computeIfAbsent(key, ignored -> new LoadSlot());
+        pending.users++;
+        return pending;
     }
 
-    String currentPreloadRevision(String key, String api) {
-        Revision revision = revisions.get(key);
-        return revision != null && revision.spider() == spiders.getIfPresent(key) && revision.api().equals(api)
-                ? revision.digest() : null;
+    private synchronized void endLoad(String key, LoadSlot pending) {
+        if (--pending.users == 0) loading.remove(key);
     }
 
-    static String digest(byte[] bytes) {
-        try {
-            byte[] hash = java.security.MessageDigest.getInstance("SHA-256").digest(bytes);
-            StringBuilder hex = new StringBuilder(hash.length * 2);
-            for (byte value : hash) hex.append(String.format(java.util.Locale.ROOT, "%02x", value & 255));
-            return hex.toString();
-        } catch (java.security.NoSuchAlgorithmException unavailable) { return null; }
+    private synchronized boolean publish(String key, Spider spider) {
+        if (retired) return false;
+        spiders.put(key, spider);
+        return true;
     }
 
     private String normalizeExt(String ext) {
@@ -121,8 +145,12 @@ public class PyLoader {
 
     public Object[] proxy(Map<String, String> params) throws Exception {
         String key = recent;
-        if (key == null) return null;
-        Spider spider = spiders.getIfPresent(key);
+        if (retired || key == null) return null;
+        Spider spider = spiders.get(key);
         return spider != null ? spider.proxy(params) : null;
+    }
+
+    private static final class LoadSlot {
+        int users;
     }
 }

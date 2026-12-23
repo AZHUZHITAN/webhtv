@@ -41,6 +41,7 @@ public class KeepActivity extends BaseActivity implements KeepAdapter.OnClickLis
     protected void initView(Bundle savedInstanceState) {
         setEmptyContent();
         setRecyclerView();
+        getKeep();
     }
 
     /**
@@ -75,14 +76,14 @@ public class KeepActivity extends BaseActivity implements KeepAdapter.OnClickLis
     }
 
     private void getKeep() {
-        mAdapter.setItems(Keep.getVodForDisplay());
+        mAdapter.setItems(Keep.getVod());
     }
 
     private void loadConfig(Config config, Keep item) {
         VodConfig.load(config, new Callback() {
             @Override
             public void success() {
-                VideoActivity.keep(getActivity(), item.getSiteKey(), item.getVodId(), item.getVodName(), item.getVodPic());
+                VideoActivity.collect(getActivity(), item.getSiteKey(), item.getVodId(), item.getVodName(), item.getVodPic());
             }
 
             @Override
@@ -114,7 +115,7 @@ public class KeepActivity extends BaseActivity implements KeepAdapter.OnClickLis
         Config config = Config.find(item.getCid());
         if (config == null) CollectActivity.start(this, item.getVodName());
         else if (item.getCid() != VodConfig.getCid()) loadConfig(config, item);
-        else VideoActivity.keep(this, item.getSiteKey(), item.getVodId(), item.getVodName(), item.getVodPic());
+        else VideoActivity.collect(this, item.getSiteKey(), item.getVodId(), item.getVodName(), item.getVodPic());
     }
 
     @Override

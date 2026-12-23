@@ -8,8 +8,6 @@ import com.fongmi.quickjs.utils.Connect;
 import com.fongmi.quickjs.utils.Crypto;
 import com.fongmi.quickjs.utils.JSUtil;
 import com.fongmi.quickjs.utils.Parser;
-import com.fongmi.quickjs.wasm.WasmBridge;
-import com.github.catvod.utils.Asset;
 import com.github.catvod.Proxy;
 import com.github.catvod.utils.Trans;
 import com.github.catvod.utils.UriUtil;
@@ -42,7 +40,6 @@ public class Global {
     private final Parser parser;
     private final QuickJSContext ctx;
     private final Timer timer;
-    private final WasmBridge wasm;
 
     private volatile boolean destroyed;
 
@@ -53,13 +50,7 @@ public class Global {
         this.parser = new Parser();
         this.timer = new Timer("quickjs-timer", true);
         this.ctx = ctx;
-        try {
-            this.wasm = new WasmBridge(ctx, Asset.read("js/lib/wasm.js"));
-            setProperty();
-        } catch (RuntimeException | Error error) {
-            timer.cancel();
-            throw error;
-        }
+        setProperty();
     }
 
     public static Global create(QuickJSContext ctx, ExecutorService executor) {
@@ -68,13 +59,10 @@ public class Global {
 
     public void destroy() {
         destroyed = true;
-        wasm.close();
         for (Timeout timeout : timers.values()) timeout.cancelAndRelease();
         timers.clear();
         timer.cancel();
     }
-
-    public void cancelWasm() { wasm.cancel(); }
 
     private void setProperty() {
         for (Method method : getClass().getMethods()) {

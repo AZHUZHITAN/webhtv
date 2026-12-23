@@ -11,9 +11,8 @@ import androidx.sqlite.db.SupportSQLiteOpenHelper;
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory;
 
 import com.fongmi.android.tv.App;
+import com.fongmi.android.tv.bean.BackupScope;
 import com.fongmi.android.tv.bean.Config;
-import com.fongmi.android.tv.bean.HistoryDeletionEvent;
-import com.fongmi.android.tv.db.dao.HistoryDeletionEventDao;
 import com.fongmi.android.tv.bean.Device;
 import com.fongmi.android.tv.bean.History;
 import com.fongmi.android.tv.bean.Keep;
@@ -46,17 +45,18 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-@Database(entities = {Keep.class, Site.class, Live.class, Track.class, Config.class, Device.class, History.class, PlaybackDeleteTombstone.class, TmdbSeasonProgress.class, HistoryDeletionEvent.class}, version = AppDatabase.VERSION, exportSchema = true)
+@Database(entities = {Keep.class, Site.class, Live.class, Track.class, Config.class, Device.class, History.class, PlaybackDeleteTombstone.class, TmdbSeasonProgress.class}, version = AppDatabase.VERSION, exportSchema = true)
 public abstract class AppDatabase extends RoomDatabase {
 
-    public abstract HistoryDeletionEventDao getHistoryDeletionEventDao();
-
-    // Version 51 keeps a VOD resume snapshot on the favorite itself.
-    public static final int VERSION = 51;
+    // VERSION = 47 was the pre-identity-alias schema; 48 adds migration clues;
+    // 49 remembers the playback kernel per line instead of once per show;
+    // 50 lets Keep own its resume progress (episode/position) independent of History.
+    public static final int VERSION = 50;
     public static final String NAME = "tv";
     public static final String SYMBOL = "@@@";
     private static final int BACKUP_KEEP_COUNT = 7;
     private static final int PARTIAL_BACKUP_KEEP_COUNT = 1;
+    private static final int KEEP_BACKUP_KEEP_COUNT = 5;
     private static final String BACKUP_TEMP_FILE = ".backup.tmp";
     private static final String QUARANTINE_SUFFIX = ".incompatible-";
     private static final int QUARANTINE_KEEP_COUNT = 2;
@@ -100,14 +100,26 @@ public abstract class AppDatabase extends RoomDatabase {
         backup(callback, progress, false);
     }
 
+    /** 按备份范围备份：{@link BackupScope#FULL} 全局备份，{@link BackupScope#KEEP_AND_PROGRESS} 只备份收藏与播放进度。 */
+    public static void backup(com.fongmi.android.tv.impl.Callback callback, AppBackup.Progress progress, BackupScope scope) {
+        backup(callback, progress, false, scope);
+    }
+
     private static void backup(com.fongmi.android.tv.impl.Callback callback, AppBackup.Progress progress, boolean automatic) {
+        backup(callback, progress, automatic, BackupScope.FULL);
+    }
+
+    private static void backup(com.fongmi.android.tv.impl.Callback callback, AppBackup.Progress progress, boolean automatic, BackupScope scope) {
+        BackupScope effective = scope == null ? BackupScope.FULL : scope;
         Task.execute(() -> {
             try {
                 synchronized (BACKUP_LOCK) {
                     File temporary = new File(Path.tv(), BACKUP_TEMP_FILE);
                     try {
-                        AppBackup.CreateResult result = AppBackup.create(temporary, progress);
-                        File target = new File(Path.tv(), AppBackup.fileName(result.hasWarning()));
+                        AppBackup.CreateResult result = effective.isFull()
+                                ? AppBackup.create(temporary, progress)
+                                : AppBackup.create(temporary, progress, effective);
+                        File target = new File(Path.tv(), AppBackup.fileName(effective, result.hasWarning()));
                         publishBackup(temporary, target);
                         App.post(() -> {
                             callback.success();
@@ -168,15 +180,18 @@ public abstract class AppDatabase extends RoomDatabase {
     static void cleanOld(File directory) {
         List<File> complete = new ArrayList<>();
         List<File> partial = new ArrayList<>();
+        List<File> keep = new ArrayList<>();
         File[] files = directory == null ? null : directory.listFiles();
         if (files == null) return;
         for (File file : files) {
             if (!AppBackup.isBackup(file)) continue;
             if (AppBackup.isPartialBackupName(file.getName())) partial.add(file);
+            else if (AppBackup.isKeepBackupName(file.getName())) keep.add(file);
             else complete.add(file);
         }
         trimBackups(complete, BACKUP_KEEP_COUNT);
         trimBackups(partial, PARTIAL_BACKUP_KEEP_COUNT);
+        trimBackups(keep, KEEP_BACKUP_KEEP_COUNT);
     }
 
     private static void trimBackups(List<File> items, int keepCount) {
@@ -206,8 +221,8 @@ public abstract class AppDatabase extends RoomDatabase {
                 .addMigrations(Migrations.MIGRATION_47_48)
                 .addMigrations(Migrations.MIGRATION_48_49)
                 .addMigrations(Migrations.MIGRATION_49_50)
-                .addMigrations(Migrations.MIGRATION_50_51)
                 .openHelperFactory(new IntegrityRecoveringOpenHelperFactory(new FrameworkSQLiteOpenHelperFactory()))
+                .fallbackToDestructiveMigration(true)
                 .allowMainThreadQueries().build();
     }
 

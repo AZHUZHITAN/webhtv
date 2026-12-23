@@ -7,6 +7,7 @@ import com.fongmi.android.tv.utils.Download;
 import com.fongmi.android.tv.utils.UrlUtil;
 import com.github.catvod.crawler.Spider;
 import com.github.catvod.crawler.SpiderDebug;
+import com.github.catvod.crawler.SpiderNull;
 import com.github.catvod.net.OkHttp;
 import com.github.catvod.utils.Path;
 import com.github.catvod.utils.Util;
@@ -24,7 +25,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 
 import dalvik.system.DexClassLoader;
 import okhttp3.OkHttpClient;
@@ -33,6 +36,7 @@ import okhttp3.Response;
 
 public class JarLoader {
 
+    private static final int SPIDER_INIT_ATTEMPTS = 2;
     private static final Interner<String> JAR_FILE_LOCKS = Interners.newWeakInterner();
 
     /**
@@ -46,47 +50,42 @@ public class JarLoader {
     private static final List<DexClassLoader> RETAINED_ON_TRANSLATED_RUNTIME = new ArrayList<>();
 
     private final ConcurrentHashMap<String, DexClassLoader> loaders;
-    private final ConcurrentHashMap<String, ProxyMethod> methods;
-    private final SpiderRegistry spiders;
-    private volatile boolean closed;
+    private final ConcurrentHashMap<String, Method> methods;
+    private final ConcurrentHashMap<String, Spider> spiders;
     private final ConcurrentHashMap<String, Object> locks;
     private volatile String recent;
+    private volatile boolean retired;
+    private boolean cleanupStarted;
 
     public JarLoader() {
         loaders = new ConcurrentHashMap<>();
         methods = new ConcurrentHashMap<>();
-        spiders = new SpiderRegistry();
+        spiders = new ConcurrentHashMap<>();
         locks = new ConcurrentHashMap<>();
     }
 
-    Runnable retire() {
-        Runnable spiderCleanup;
-        Map<String, ProxyMethod> oldMethods;
-        List<DexClassLoader> oldLoaders;
+    synchronized void retire() {
+        retired = true;
+    }
+
+    public void clear() {
         synchronized (this) {
-            if (closed) return () -> {};
-            closed = true;
-            spiderCleanup = spiders.retire();
-            oldMethods = new HashMap<>(methods);
-            oldLoaders = new ArrayList<>(loaders.values());
-            methods.clear();
+            if (cleanupStarted) return;
+            retire();
+            cleanupStarted = true;
+        }
+        SpiderDebug.log("jar-loader", "clear loaders=%s spiders=%s methods=%s", loaders.size(), spiders.size(), methods.size());
+        try {
+            SpiderCleanup.destroy("jar-loader", spiders);
+        } finally {
+            retainTranslatedLoaders(loaders.values());
             loaders.clear();
+            methods.clear();
+            spiders.clear();
             locks.clear();
             recent = null;
         }
-        return () -> {
-            Throwable failure = null;
-            try { spiderCleanup.run(); } catch (Throwable error) { failure = error; }
-            for (ProxyMethod method : oldMethods.values()) {
-                try { method.close(); } catch (Throwable error) { failure = SpiderRegistry.accumulate(failure, error); }
-            }
-            retainTranslatedLoaders(oldLoaders);
-            if (failure instanceof RuntimeException error) throw error;
-            if (failure instanceof Error error) throw error;
-        };
     }
-
-    public void clear() { retire().run(); }
 
     private void retainTranslatedLoaders(Collection<DexClassLoader> previous) {
         if (previous.isEmpty() || !NativeBridgeGuard.isTranslatedRuntime()) return;
@@ -97,9 +96,13 @@ public class JarLoader {
         }
     }
 
+    private synchronized Object lockIfActive(String key) {
+        return retired ? null : locks.computeIfAbsent(key, ignored -> new Object());
+    }
+
     public void setRecent(String recent) {
         synchronized (this) {
-            if (closed) return;
+            if (retired) return;
             this.recent = recent;
         }
         SpiderDebug.log("jar-loader", "recent=%s", recent);
@@ -109,9 +112,9 @@ public class JarLoader {
         return java.util.Set.copyOf(loaders.keySet());
     }
 
-    private OpenJar openDex(String key, File file) {
-        if (closed || Thread.currentThread().isInterrupted()) {
-            SpiderDebug.log("jar-loader", "load skip closed or interrupted key=%s", key);
+    private DexClassLoader openDex(String key, File file) {
+        if (retired || Thread.currentThread().isInterrupted()) {
+            SpiderDebug.log("jar-loader", "load skip retired or interrupted key=%s", key);
             return null;
         }
         if (!Path.exists(file)) {
@@ -124,33 +127,30 @@ public class JarLoader {
         }
         String cachePath = Path.jar().getAbsolutePath();
         SpiderDebug.log("jar-loader", "load start key=%s file=%s size=%s cache=%s", key, file.getAbsolutePath(), file.length(), cachePath);
-        return new OpenJar(new CspDexClassLoader(file.getAbsolutePath(), cachePath, cachePath, App.get().getClassLoader()), file);
+        return new CspDexClassLoader(file.getAbsolutePath(), cachePath, cachePath, App.get().getClassLoader());
     }
 
-    private void initializeJar(String key, DexClassLoader loader, File file) {
-        if (closed) {
+    private void initializeJar(String key, DexClassLoader loader) {
+        if (retired) {
             retainTranslatedLoaders(List.of(loader));
             return;
         }
         long start = System.currentTimeMillis();
         invokeInit(key, loader);
         invokeNetworkCompat(key, loader);
-        ProxyMethod proxy = invokeProxy(key, loader, file);
-        boolean published = false;
-        synchronized (this) {
-            if (!closed) {
-                if (proxy != null) methods.put(key, proxy);
-                loaders.put(key, loader);
-                proxy = null;
-                published = true;
-            }
-        }
-        if (proxy != null) proxy.close();
-        if (published) {
+        Method proxy = findProxy(key, loader);
+        if (publishJar(key, loader, proxy)) {
             SpiderDebug.log("jar-loader", "load done key=%s cost=%sms", key, System.currentTimeMillis() - start);
         } else {
             retainTranslatedLoaders(List.of(loader));
         }
+    }
+
+    private synchronized boolean publishJar(String key, DexClassLoader loader, Method proxy) {
+        if (retired) return false;
+        if (proxy != null) methods.put(key, proxy);
+        loaders.put(key, loader);
+        return true;
     }
 
     private void invokeNetworkCompat(String key, DexClassLoader loader) {
@@ -207,22 +207,13 @@ public class JarLoader {
         }
     }
 
-    private ProxyMethod invokeProxy(String key, DexClassLoader loader, File file) {
+    private Method findProxy(String key, DexClassLoader loader) {
         long start = System.currentTimeMillis();
         try {
             Class<?> clz = loader.loadClass("com.github.catvod.spider.Proxy");
             Method method = clz.getMethod("proxy", Map.class);
-            PanProxyCompat compat = null;
-            try {
-                compat = PanProxyCompat.install(file, loader, message -> SpiderDebug.log("pan-proxy", message));
-                if (compat != null) {
-                    SpiderDebug.log("jar-loader", "pan proxy lifecycle compat enabled key=%s sha256=%s", key, PanProxyCompat.JAR_SHA256);
-                }
-            } catch (Exception e) {
-                SpiderDebug.log("jar-loader", "pan proxy lifecycle compat unavailable key=%s error=%s", key, error(e));
-            }
             SpiderDebug.log("jar-loader", "proxy method ready key=%s cost=%sms", key, System.currentTimeMillis() - start);
-            return new ProxyMethod(method, compat);
+            return method;
         } catch (Throwable e) {
             SpiderDebug.log("jar-loader", "proxy method missing key=%s cost=%sms error=%s", key, System.currentTimeMillis() - start, error(e));
             e.printStackTrace();
@@ -231,32 +222,29 @@ public class JarLoader {
     }
 
     public void parseJar(String key, String jar) {
-        if (closed || loaders.containsKey(key)) return;
+        if (retired || loaders.containsKey(key)) return;
         if (jar.startsWith("assets")) jar = UrlUtil.convert(jar);
-        Object lock;
-        synchronized (this) {
-            if (closed) return;
-            lock = locks.computeIfAbsent(key, k -> new Object());
-        }
+        Object lock = lockIfActive(key);
+        if (lock == null) return;
         synchronized (lock) {
-            if (closed || loaders.containsKey(key)) return;
+            if (retired || loaders.containsKey(key)) return;
             String[] texts = jar.split(";md5;");
             String md5 = texts.length > 1 ? texts[1].trim() : "";
             if (md5.startsWith("http")) md5 = OkHttp.string(md5).trim();
             jar = texts[0];
             SpiderDebug.log("jar-loader", "parse start key=%s source=%s md5=%s", key, source(jar), !md5.isEmpty());
-            OpenJar opened = openJar(key, jar, md5);
-            if (opened != null) initializeJar(key, opened.loader(), opened.file());
+            DexClassLoader loader = openJar(key, jar, md5);
+            if (loader != null) initializeJar(key, loader);
         }
     }
 
-    private OpenJar openJar(String key, String jar, String md5) {
+    private DexClassLoader openJar(String key, String jar, String md5) {
         boolean remote = jar.startsWith("http");
         if (remote || !md5.isEmpty()) {
             File cache = Path.jar(jar);
             // Serialize writes to a shared archive, not plugin initialization.
             synchronized (JAR_FILE_LOCKS.intern(cache.getAbsolutePath())) {
-                if (closed || Thread.currentThread().isInterrupted()) return null;
+                if (retired || Thread.currentThread().isInterrupted()) return null;
                 if (!md5.isEmpty() && Util.equals(jar, md5)) return openDex(key, cache);
                 if (remote) return openDex(key, Download.create(jar, cache).get());
             }
@@ -265,11 +253,10 @@ public class JarLoader {
     }
 
     public DexClassLoader dex(String jar) {
-        if (closed) return null;
         try {
             String jaKey = Util.md5(jar);
             parseJar(jaKey, jar);
-            return closed ? null : loaders.get(jaKey);
+            return retired ? null : loaders.get(jaKey);
         } catch (Throwable e) {
             e.printStackTrace();
             return null;
@@ -287,22 +274,78 @@ public class JarLoader {
     public Spider getSpider(String namespace, String key, String api, String ext, String jar) {
         String jaKey = Util.md5(jar);
         String spKey = jaKey + BaseLoader.slot(namespace, key);
-        long start = System.currentTimeMillis();
-        return spiders.get(spKey, () -> {
-            SpiderDebug.log("jar-loader", "spider init start site=%s api=%s jar=%s ext=%s", key, api, jaKey, ext == null ? 0 : ext.length());
-            parseJar(jaKey, jar);
-            DexClassLoader loader = loaders.get(jaKey);
-            if (loader == null) throw new IllegalStateException("No jar loaded for key: " + jaKey);
-            return (Spider) loader.loadClass("com.github.catvod.spider." + api.split("csp_")[1]).newInstance();
-        }, spider -> {
-            spider.siteKey = key;
-            spider.init(App.get(), ext);
-            SpiderDebug.log("jar-loader", "spider init done site=%s api=%s jar=%s class=%s cost=%sms", key, api, jaKey, spider.getClass().getName(), System.currentTimeMillis() - start);
-        }, e -> {
-            SpiderDebug.log("jar-loader", "spider init error site=%s api=%s jar=%s cost=%sms error=%s", key, api, jaKey, System.currentTimeMillis() - start, error(e));
-            SpiderDebug.log("jar-loader", e);
-            e.printStackTrace();
+        return getOrCreateSpider(spKey, () -> {
+            long start = System.currentTimeMillis();
+            try {
+                if (Thread.currentThread().isInterrupted()) {
+                    SpiderDebug.log("jar-loader", "spider init skip interrupted site=%s api=%s jar=%s", key, api, jaKey);
+                    return new SpiderNull();
+                }
+                SpiderDebug.log("jar-loader", "spider init start site=%s api=%s jar=%s ext=%s", key, api, jaKey, ext == null ? 0 : ext.length());
+                parseJar(jaKey, jar);
+                DexClassLoader loader = loaders.get(jaKey);
+                if (loader == null) {
+                    SpiderDebug.log("jar-loader", "spider init skip loader missing site=%s api=%s jar=%s cost=%sms", key, api, jaKey, System.currentTimeMillis() - start);
+                    return new SpiderNull();
+                }
+                Spider spider = (Spider) loader.loadClass("com.github.catvod.spider." + api.split("csp_")[1]).newInstance();
+                spider.siteKey = key;
+                spider.init(App.get(), ext);
+                SpiderDebug.log("jar-loader", "spider init done site=%s api=%s jar=%s class=%s cost=%sms", key, api, jaKey, spider.getClass().getName(), System.currentTimeMillis() - start);
+                return spider;
+            } catch (Throwable e) {
+                if (isInterrupted(e)) Thread.currentThread().interrupt();
+                SpiderDebug.log("jar-loader", "spider init error site=%s api=%s jar=%s cost=%sms error=%s", key, api, jaKey, System.currentTimeMillis() - start, error(e));
+                SpiderDebug.log("jar-loader", e);
+                e.printStackTrace();
+                return new SpiderNull();
+            }
         });
+    }
+
+    Spider getOrCreateSpider(String key, Supplier<Spider> factory) {
+        // A canceled request must stop immediately; a transient initialization failure
+        // gets one retry and SpiderNull is never cached across requests.
+        if (retired || Thread.currentThread().isInterrupted()) return new SpiderNull();
+        Spider cached = spiders.get(key);
+        if (cached != null) return cached;
+        Object lock = lockIfActive("spider:" + key);
+        if (lock == null) return new SpiderNull();
+        synchronized (lock) {
+            if (retired || Thread.currentThread().isInterrupted()) return new SpiderNull();
+            cached = spiders.get(key);
+            if (cached != null) return cached;
+            Spider created = null;
+            for (int attempt = 1; attempt <= SPIDER_INIT_ATTEMPTS; attempt++) {
+                if (retired || Thread.currentThread().isInterrupted()) break;
+                created = factory.get();
+                if (created != null && !(created instanceof SpiderNull)) {
+                    if (!publishSpider(key, created)) {
+                        SpiderCleanup.destroy("jar-loader", Map.of(key, created));
+                        return new SpiderNull();
+                    }
+                    if (!retired && !Thread.currentThread().isInterrupted()) return created;
+                    SpiderDebug.log("jar-loader", "spider init completed after retire or cancel key=%s", key);
+                    return new SpiderNull();
+                }
+                if (retired || Thread.currentThread().isInterrupted() || attempt == SPIDER_INIT_ATTEMPTS) break;
+                SpiderDebug.log("jar-loader", "spider init retry key=%s attempt=%s", key, attempt + 1);
+            }
+            return created == null ? new SpiderNull() : created;
+        }
+    }
+
+    private synchronized boolean publishSpider(String key, Spider spider) {
+        if (retired) return false;
+        spiders.put(key, spider);
+        return true;
+    }
+
+    private static boolean isInterrupted(Throwable e) {
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof InterruptedException || cause instanceof CancellationException) return true;
+        }
+        return false;
     }
 
     private String source(String jar) {
@@ -317,8 +360,7 @@ public class JarLoader {
     }
 
     private DexClassLoader requireRecentLoader() {
-        String key = recent;
-        DexClassLoader loader = key == null ? null : loaders.get(key);
+        DexClassLoader loader = loaders.get(recent);
         if (loader == null) throw new IllegalStateException("No jar loaded for recent key: " + recent);
         return loader;
     }
@@ -336,9 +378,9 @@ public class JarLoader {
     }
 
     public Object[] proxy(Map<String, String> params) throws Exception {
-        if (closed) return null;
+        if (retired) return null;
         String key = recent;
-        ProxyMethod method = key != null ? methods.get(key) : null;
+        Method method = key != null ? methods.get(key) : null;
         Object[] result = proxyInvoke(method, params);
         if (result != null) return result;
         return tryOthers(params);
@@ -348,24 +390,12 @@ public class JarLoader {
         return methods.entrySet().stream().filter(e -> !e.getKey().equals(recent)).map(e -> proxyInvoke(e.getValue(), p)).filter(Objects::nonNull).findFirst().orElse(null);
     }
 
-    private Object[] proxyInvoke(ProxyMethod proxy, Map<String, String> params) {
+    private Object[] proxyInvoke(Method method, Map<String, String> params) {
         try {
-            if (closed || proxy == null) return null;
-            if (proxy.compat != null && "pan".equals(params.get("do"))) {
-                return proxy.compat.invoke(() -> (Object[]) proxy.method.invoke(null, params));
-            }
-            return (Object[]) proxy.method.invoke(null, params);
+            return method == null ? null : (Object[]) method.invoke(null, params);
         } catch (Throwable e) {
             e.printStackTrace();
             return null;
-        }
-    }
-
-    private record OpenJar(DexClassLoader loader, File file) {}
-
-    private record ProxyMethod(Method method, PanProxyCompat compat) {
-        void close() {
-            if (compat != null) compat.close();
         }
     }
 }

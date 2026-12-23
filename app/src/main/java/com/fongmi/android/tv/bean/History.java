@@ -24,6 +24,7 @@ import com.fongmi.android.tv.history.HistoryDisplayPolicy;
 import com.fongmi.android.tv.player.VideoAspectMode;
 import com.fongmi.android.tv.playback.PlaybackProgressWriter;
 import com.fongmi.android.tv.playback.PlaybackDeleteTombstoneStore;
+import com.fongmi.android.tv.playback.ProgressVault;
 import com.fongmi.android.tv.playback.SubtitleSource;
 import com.fongmi.android.tv.playback.TmdbSeasonProgressStore;
 import com.fongmi.android.tv.setting.PlayerSetting;
@@ -149,7 +150,6 @@ public class History implements Diffable<History> {
     private String subtitleSource;
     private transient long updateTime;
     private transient String playbackSourceKey;
-    private transient boolean keepPreview;
     @SerializedName("sourceBindingKey")
     @ColumnInfo(defaultValue = "")
     private String sourceBindingKey;
@@ -200,7 +200,6 @@ public class History implements Diffable<History> {
         item.subtitleSource = subtitleSource;
         item.updateTime = updateTime;
         item.playbackSourceKey = playbackSourceKey;
-        item.keepPreview = keepPreview;
         item.sourceBindingKey = sourceBindingKey;
         item.displayIdentity = displayIdentity;
         return item;
@@ -271,32 +270,6 @@ public class History implements Diffable<History> {
         int tmdbId = explicitTmdbItem == null ? 0 : explicitTmdbItem.getTmdbId();
         String mediaType = explicitTmdbItem == null ? "" : explicitTmdbItem.getMediaType();
         return findPlayback(key, vodNames, flags, tmdbId, mediaType, expectedSeason);
-    }
-
-    /** The favorite launch token is bound to one route. Normal searches never consult Keep. */
-    public static History findPlayback(String key, List<String> vodNames, List<Flag> flags, TmdbItem item,
-                                       int expectedSeason, String keepKey) {
-        History history = findPlayback(key, vodNames, flags, item, expectedSeason);
-        if (history != null || TextUtils.isEmpty(keepKey) || !keepKey.equals(key)) return history;
-        int cid = VodConfig.getCid();
-        String alias = Keep.alternateKey(cid, key);
-        History other = alias.equals(key) ? null : find(cid, alias);
-        if (other != null && isSeasonEligible(other, key, expectedSeason)) {
-            return findPlaybackCandidate(key, Collections.singletonList(other), flags, expectedSeason);
-        }
-        History preview = Keep.resumeProgress(cid, key, flags, item, expectedSeason);
-        if (preview != null) preview.keepPreview = true;
-        return preview;
-    }
-
-    /** Metadata, flag selection and detail-page exits must not resurrect cleared history. */
-    public boolean isKeepPreview() {
-        return keepPreview;
-    }
-
-    public void markPlaybackStarted() {
-        keepPreview = false;
-        setCreateTime(System.currentTimeMillis());
     }
 
     private static History findPlayback(String key, List<String> vodNames, List<Flag> flags, int explicitTmdbId, String explicitMediaType, int expectedSeason) {
@@ -554,7 +527,7 @@ public class History implements Diffable<History> {
         return null;
     }
 
-    static boolean isSeasonEligible(History item, String requestedKey, int expectedSeason) {
+    private static boolean isSeasonEligible(History item, String requestedKey, int expectedSeason) {
         if (item == null) return false;
         if (expectedSeason < 0) {
             boolean tmdbTv = item.getTmdbId() > 0 && "tv".equalsIgnoreCase(item.getMediaType());
@@ -807,15 +780,6 @@ public class History implements Diffable<History> {
 
     public long getUpdateTime() {
         return updateTime;
-    }
-
-    public void setUpdateTime(long updateTime) {
-        this.updateTime = updateTime;
-    }
-
-    public History markSynced() {
-        this.updateTime = System.currentTimeMillis();
-        return this;
     }
 
     public long getOpening() {
@@ -1254,7 +1218,7 @@ public class History implements Diffable<History> {
     }
 
     private History merge(boolean force) {
-        if (keepPreview || !canMergeByName()) return this;
+        if (!canMergeByName()) return this;
         return merge(findByName(getVodName()), force);
     }
 
@@ -1296,12 +1260,13 @@ public class History implements Diffable<History> {
             }
             AppDatabase.get().getHistoryDao().insertOrUpdate(this);
             TmdbSeasonProgressStore.write(this);
-            Keep.mirrorProgress(this);
             saved[0] = true;
             return null;
         });
         if (saved[0] && recommendationSignalsChanged(before[0], this)) notifyChanged();
         if (saved[0]) FollowingStore.project(this);
+        if (saved[0]) ProgressVault.record(this);
+        if (saved[0]) Keep.mirrorProgress(this);
     }
 
     public History save(int cid) {
@@ -1326,7 +1291,6 @@ public class History implements Diffable<History> {
             createTime = updateTime = System.currentTimeMillis();
             AppDatabase.get().getHistoryDao().insertOrUpdate(this);
             TmdbSeasonProgressStore.write(this);
-            Keep.mirrorProgress(this);
             saved[0] = true;
             return null;
         });
@@ -1346,63 +1310,28 @@ public class History implements Diffable<History> {
     }
 
     public History save() {
-        return persist(false, false);
-    }
-
-    public boolean saveSnapshot(boolean mergeByName) {
-        boolean[] written = {false};
-        persist(true, mergeByName, written);
-        return written[0];
-    }
-
-    private History persist(boolean rejectStale, boolean mergeByName) {
-        return persist(rejectStale, mergeByName, null);
-    }
-
-    private History persist(boolean rejectStale, boolean mergeByName, boolean[] written) {
-        if (keepPreview) return this;
         enrichTmdbId();
-        if (!rejectStale) updateTime = Math.max(updateTime, System.currentTimeMillis());
+        updateTime = System.currentTimeMillis();
         History[] before = {null};
         boolean[] saved = {false};
-        Runnable write = () -> TmdbSeasonProgressStore.runInTransaction(() -> {
+        TmdbSeasonProgressStore.runInTransaction(() -> {
             long deletedAt = latestDeletion(PlaybackDeleteTombstoneStore.snapshot(), getKey());
             if (!writeSurvivesDeletion(getCreateTime(), deletedAt)) return null;
             before[0] = find(getCid(), getKey());
-            if (rejectStale && isOlderThanPersisted(before[0])) return null;
-            if (mergeByName && canMergeByName()) {
-                List<History> items = findByName(getCid(), getVodName());
-                for (History item : items) {
-                    if (!isOlderThanPersisted(item) && item.shouldMerge(this, false)) item.copyTo(this).delete();
-                }
-            }
             if (before[0] != null) setVodName(preferStableVodName(before[0].getVodName(), vodName));
             if (mediaIdentityChanged(before[0], this)) {
                 AppDatabase.get().getTmdbSeasonProgressDao().deleteBySource(getCid(), getKey());
             }
             AppDatabase.get().getHistoryDao().insertOrUpdate(this);
             TmdbSeasonProgressStore.write(this);
-            Keep.mirrorProgress(this);
             saved[0] = true;
             return null;
         });
-        if (mergeByName && canMergeByName()) {
-            synchronized (PlaybackProgressWriter.class) {
-                write.run();
-            }
-        } else {
-            write.run();
-        }
-        if (written != null) written[0] = saved[0];
         if (saved[0] && recommendationSignalsChanged(before[0], this)) notifyChanged();
         if (saved[0]) FollowingStore.project(this);
+        if (saved[0]) ProgressVault.record(this);
+        if (saved[0]) Keep.mirrorProgress(this);
         return this;
-    }
-
-    private boolean isOlderThanPersisted(History persisted) {
-        if (persisted == null) return false;
-        long incoming = Math.max(getCreateTime(), getUpdateTime());
-        return incoming > 0 && persisted.getCreateTime() > incoming;
     }
 
     public History delete() {

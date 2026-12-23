@@ -1,16 +1,13 @@
 package com.fongmi.android.tv.player.engine;
 
-import com.github.catvod.utils.Auth;
 import android.net.Uri;
 
-import androidx.annotation.Nullable;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaMetadata;
 
 import com.fongmi.android.tv.bean.Danmaku;
 import com.fongmi.android.tv.bean.Drm;
 import com.fongmi.android.tv.bean.Result;
-import com.fongmi.android.tv.bean.Timeshift;
 import com.fongmi.android.tv.bean.Sub;
 import com.fongmi.android.tv.player.PlayerHelper;
 import com.fongmi.android.tv.player.PlaybackRoute;
@@ -20,31 +17,16 @@ import com.fongmi.android.tv.utils.UrlUtil;
 import com.google.common.net.HttpHeaders;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 
 public class PlaySpec {
 
-    private transient Auth.Context auth;
-    private Timeshift timeshift;
-
-    @Nullable
-    public Timeshift getTimeshift() {
-        return timeshift;
-    }
-
-    public Auth.Context getAuth() {
-        return auth;
-    }
-
     private Map<String, String> headers;
-    private final List<Danmaku> danmakus;
+    private List<Danmaku> danmakus;
     private MediaMetadata metadata;
     private List<Sub> subs;
-    private List<Sub> exoLocalSubtitles = List.of();
     private Result parseResult;
     private String format;
     private String key;
@@ -60,10 +42,7 @@ public class PlaySpec {
     }
 
     public static PlaySpec from(Result result, String key, MediaMetadata metadata) {
-        String url = result.getRealUrl();
-        PlaySpec spec = new PlaySpec(key, url, result.getHeader(), result.getFormat(), result.getDrm(), validSubtitles(result), result.getDanmaku(), metadata).setSource(result, false, false);
-        spec.exoLocalSubtitles = result.getExoLocalSubtitles(url);
-        return spec;
+        return new PlaySpec(key, result.getRealUrl(), result.getHeader(), result.getFormat(), result.getDrm(), result.getSubs(), result.getDanmaku(), metadata).setSource(result, false, false);
     }
 
     public static PlaySpec fromParse(Result result, String key, MediaMetadata metadata) {
@@ -71,46 +50,18 @@ public class PlaySpec {
     }
 
     public static PlaySpec fromParse(Result result, String key, MediaMetadata metadata, boolean useParse) {
-        return new PlaySpec(key, null, null, result.getFormat(), result.getDrm(), validSubtitles(result), result.getDanmaku(), metadata).setSource(result, true, useParse);
-    }
-
-    private static List<Sub> validSubtitles(Result result) {
-        List<Sub> subs = result.getSubs();
-        subs.removeIf(sub -> sub == null || sub.isEmpty());
-        return subs;
+        return new PlaySpec(key, null, null, result.getFormat(), result.getDrm(), result.getSubs(), result.getDanmaku(), metadata).setSource(result, true, useParse);
     }
 
     private PlaySpec(String key, String url, Map<String, String> headers, String format, Drm drm, List<Sub> subs, List<Danmaku> danmakus, MediaMetadata metadata) {
-        this(key, url, headers, format, drm, subs, danmakus, metadata, true);
-    }
-
-    private PlaySpec(String key, String url, Map<String, String> headers, String format, Drm drm, List<Sub> subs, List<Danmaku> danmakus, MediaMetadata metadata, boolean resetDanmakuSelection) {
         this.key = key;
         setUrl(url);
         this.drm = drm;
         this.subs = subs;
         this.format = format;
-        this.headers = copyHeaders(headers);
-        this.danmakus = initDanmakus(danmakus, resetDanmakuSelection);
+        this.headers = headers;
+        this.danmakus = danmakus;
         this.metadata = metadata;
-    }
-
-    private static Map<String, String> copyHeaders(Map<String, String> headers) {
-        return headers == null ? null : new HashMap<>(headers);
-    }
-
-    private static List<Danmaku> initDanmakus(List<Danmaku> items, boolean resetSelection) {
-        List<Danmaku> copies = new ArrayList<>();
-        if (items != null) {
-            for (Danmaku item : items) {
-                if (item == null || item.isEmpty() || copies.contains(item)) continue;
-                Danmaku copy = item.copy();
-                if (resetSelection) copy.setSelected(false);
-                copies.add(copy);
-            }
-        }
-        if (resetSelection && !copies.isEmpty()) copies.get(0).setSelected(true);
-        return copies;
     }
 
     public String getKey() {
@@ -126,7 +77,6 @@ public class PlaySpec {
     }
 
     public void setUrl(String url) {
-        if (!Objects.equals(this.url, url)) exoLocalSubtitles = List.of();
         this.url = url;
         this.playbackRoute = PlaybackRoute.resolve(url);
     }
@@ -140,7 +90,7 @@ public class PlaySpec {
     }
 
     public void setHeaders(Map<String, String> headers) {
-        this.headers = copyHeaders(headers);
+        this.headers = headers;
     }
 
     public String getFormat() {
@@ -152,18 +102,7 @@ public class PlaySpec {
     }
 
     public PlaySpec copyWithFormat(String format) {
-        return copyWithFormat(format, headers);
-    }
-
-    PlaySpec forExo(String format) {
-        return copyWithFormat(format, auth == null ? headers : Auth.withoutAuthorization(headers));
-    }
-
-    private PlaySpec copyWithFormat(String format, Map<String, String> headers) {
-        PlaySpec copy = new PlaySpec(key, url, headers, format, drm, subs, danmakus, metadata, false).setSource(parseResult, parseSource, parseUseParse);
-        copy.auth = auth;
-        copy.timeshift = timeshift;
-        copy.exoLocalSubtitles = exoLocalSubtitles;
+        PlaySpec copy = new PlaySpec(key, url, headers, format, drm, subs, danmakus, metadata).setSource(parseResult, parseSource, parseUseParse);
         copy.playbackRoute = playbackRoute;
         copy.playbackTraceId = playbackTraceId;
         return copy;
@@ -196,16 +135,12 @@ public class PlaySpec {
         return drm;
     }
 
-    public List<Sub> getExoLocalSubtitles() {
-        return subs == null || subs.isEmpty() ? exoLocalSubtitles : List.of();
-    }
-
     public List<Sub> getSubs() {
         return subs;
     }
 
     public List<Danmaku> getDanmakus() {
-        return Collections.unmodifiableList(danmakus);
+        return danmakus;
     }
 
     public MediaMetadata getMetadata() {
@@ -233,8 +168,6 @@ public class PlaySpec {
     }
 
     private PlaySpec setSource(Result result, boolean parseSource, boolean useParse) {
-        this.auth = result == null ? null : result.getAuth();
-        this.timeshift = result == null ? null : result.getTimeshift();
         this.parseResult = result;
         this.parseSource = parseSource;
         this.parseUseParse = useParse;
@@ -249,40 +182,31 @@ public class PlaySpec {
 
     public void setSub(Sub sub) {
         if (subs == null) subs = new ArrayList<>();
-        if (sub == null || sub.isEmpty()) return;
-        subs.removeIf(item -> item == null || item.isEmpty() || sub.equals(item));
-        clearForcedSubtitles();
-        if (sub.getRawFlag() == 0) sub.setFlag(C.SELECTION_FLAG_DEFAULT);
+        if (sub == null) return;
+        subs.remove(sub);
+        subs.forEach(item -> item.setFlag(nonDefaultSelectionFlag(item.getRawFlag())));
+        sub.setFlag(defaultSelectionFlag(sub.getRawFlag()));
         subs.add(0, sub);
     }
 
-    private void clearForcedSubtitles() {
-        for (Sub item : subs) {
-            if (item.getRawFlag() == 0 || (item.getRawFlag() & (C.SELECTION_FLAG_DEFAULT | C.SELECTION_FLAG_FORCED)) != 0) {
-                item.setFlag(C.SELECTION_FLAG_AUTOSELECT);
-            }
-        }
+    private int defaultSelectionFlag(int flag) {
+        return flag == 0 ? C.SELECTION_FLAG_DEFAULT : flag | C.SELECTION_FLAG_DEFAULT;
+    }
+
+    private int nonDefaultSelectionFlag(int flag) {
+        int result = (flag == 0 ? C.SELECTION_FLAG_AUTOSELECT : flag) & ~C.SELECTION_FLAG_DEFAULT;
+        return result == 0 ? C.SELECTION_FLAG_AUTOSELECT : result;
     }
 
     public void setDanmaku(Danmaku item) {
-        if (item == null || item.isEmpty()) {
-            danmakus.forEach(danmaku -> danmaku.setSelected(false));
-            return;
-        }
-        int index = danmakus.indexOf(item);
-        if (index < 0) {
-            danmakus.add(0, item.copy());
-            index = 0;
-        }
-        for (int i = 0; i < danmakus.size(); i++) {
-            danmakus.get(i).setSelected(i == index);
-        }
+        if (danmakus == null) danmakus = new ArrayList<>();
+        if (!item.isEmpty() && !danmakus.contains(item)) danmakus.add(0, item);
+        danmakus.forEach(danmaku -> danmaku.setSelected(danmaku.getUrl().equals(item.getUrl())));
     }
 
     public void addDanmaku(Danmaku item) {
-        if (item == null || item.isEmpty() || danmakus.contains(item)) return;
-        Danmaku copy = item.copy();
-        copy.setSelected(false);
-        danmakus.add(copy);
+        if (danmakus == null) danmakus = new ArrayList<>();
+        if (!item.isEmpty() && !danmakus.contains(item)) danmakus.add(item);
+        danmakus.forEach(danmaku -> danmaku.setSelected(danmaku.getUrl().equals(item.getUrl())));
     }
 }

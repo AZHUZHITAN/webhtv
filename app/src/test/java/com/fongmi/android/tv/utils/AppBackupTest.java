@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.utils;
 
+import com.fongmi.android.tv.bean.BackupScope;
+
 import org.junit.Test;
 
 import java.io.File;
@@ -50,6 +52,28 @@ public class AppBackupTest {
         assertEquals("20260718-2226", AppBackup.backupSortKey(partial));
         assertTrue(AppBackup.compareBackupNames(complete, partial) > 0);
         assertTrue(AppBackup.compareBackupNames("bak-20260718-2227-partial.zip", complete) > 0);
+    }
+
+    @Test
+    public void keepBackupsAreMarkedAndRecognized() {
+        String name = AppBackup.fileName(BackupScope.KEEP_AND_PROGRESS, false);
+
+        assertTrue(name.matches("bak-\\d{8}-\\d{4}-keep\\.zip"));
+        assertTrue(AppBackup.isBackupZipName(name));
+        assertTrue(AppBackup.isKeepBackupName(name));
+        assertFalse(AppBackup.isPartialBackupName(name));
+        assertFalse(AppBackup.isKeepBackupName("bak-20260718-2226.zip"));
+        assertFalse(AppBackup.isKeepBackupName("bak-20260718-2226-partial.zip"));
+    }
+
+    @Test
+    public void keepSortKeyUsesTimestampAndCompleteWinsTies() {
+        String complete = "bak-20260718-2226.zip";
+        String keep = "bak-20260718-2226-keep.zip";
+
+        assertEquals("20260718-2226", AppBackup.backupSortKey(keep));
+        assertTrue(AppBackup.compareBackupNames(complete, keep) > 0);
+        assertTrue(AppBackup.compareBackupNames("bak-20260718-2227-keep.zip", complete) > 0);
     }
 
     @Test

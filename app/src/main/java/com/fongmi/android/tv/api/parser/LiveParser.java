@@ -1,8 +1,5 @@
 package com.fongmi.android.tv.api.parser;
 
-import okhttp3.Response;
-import okhttp3.HttpUrl;
-import com.github.catvod.utils.Auth;
 import androidx.media3.common.MimeTypes;
 
 import com.fongmi.android.tv.bean.Catchup;
@@ -68,16 +65,7 @@ public class LiveParser {
 
     private static String getText(Live live) throws Exception {
         if (!live.getApi().isEmpty()) return live.spider().liveContent(live.getUrl());
-        String url = UrlUtil.convert(live.getUrl());
-        var headers = live.getHeaders();
-        try (Response response = OkHttp.newCall(url, headers).execute()) {
-            live.setAuth(Auth.Context.capture(HttpUrl.parse(url), headers, response));
-            return response.body().string();
-        } catch (Exception e) {
-            live.setAuth(Auth.Context.NONE);
-            e.printStackTrace();
-            return "";
-        }
+        return OkHttp.string(UrlUtil.convert(live.getUrl()), live.getHeaders());
     }
 
     public static void text(Live live, String text) {

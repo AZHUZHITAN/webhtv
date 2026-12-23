@@ -117,8 +117,10 @@ public final class MpvResourcePressurePolicy {
             return base.result(true, Level.UNKNOWN, Reason.MEMORY_UNKNOWN,
                     latestResourceSampleAtElapsedMs);
         }
-        // Devices without a thermal HAL (e.g. emulators, TV boxes, older Android) report
-        // UNKNOWN; only explicit MODERATE/SEVERE/CRITICAL thermal states should gate preload.
+        if (!thermalUsable || thermal != PlaybackAutoContext.ThermalState.NOMINAL) {
+            return base.result(true, Level.UNKNOWN, Reason.THERMAL_UNKNOWN,
+                    latestResourceSampleAtElapsedMs);
+        }
         if (!powerUsable || power != PlaybackAutoContext.PowerState.NORMAL) {
             return base.result(true, Level.UNKNOWN, Reason.POWER_UNKNOWN,
                     latestResourceSampleAtElapsedMs);

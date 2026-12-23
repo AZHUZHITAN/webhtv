@@ -5,6 +5,7 @@ import android.app.SearchManager;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.view.MenuItem;
 import android.view.View;
@@ -14,7 +15,6 @@ import androidx.annotation.NonNull;
 import androidx.core.content.pm.ShortcutInfoCompat;
 import androidx.core.content.pm.ShortcutManagerCompat;
 import androidx.core.graphics.drawable.IconCompat;
-import androidx.lifecycle.ViewModelProvider;
 import androidx.viewbinding.ViewBinding;
 
 import com.fongmi.android.tv.App;
@@ -36,11 +36,9 @@ import com.fongmi.android.tv.following.FollowingScheduler;
 import com.fongmi.android.tv.impl.Callback;
 import com.fongmi.android.tv.lab.LabActivity;
 import com.fongmi.android.tv.lab.LabConfig;
-import com.fongmi.android.tv.model.SiteViewModel;
 import com.fongmi.android.tv.player.Source;
 import com.fongmi.android.tv.receiver.ShortcutReceiver;
 import com.fongmi.android.tv.server.Server;
-import com.fongmi.android.tv.service.PlaybackService;
 import com.fongmi.android.tv.setting.AutoBackupPolicy;
 import com.fongmi.android.tv.setting.Setting;
 import com.fongmi.android.tv.ui.base.BaseActivity;
@@ -48,14 +46,12 @@ import com.fongmi.android.tv.ui.custom.FragmentStateManager;
 import com.fongmi.android.tv.ui.fragment.SettingEnhanceFragment;
 import com.fongmi.android.tv.ui.fragment.SettingAdFragment;
 import com.fongmi.android.tv.ui.fragment.SettingAiFragment;
-import com.fongmi.android.tv.ui.fragment.SettingDetailFragment;
 import com.fongmi.android.tv.ui.fragment.SettingTmdbFragment;
 import com.fongmi.android.tv.ui.fragment.SettingDanmakuFragment;
 import com.fongmi.android.tv.ui.fragment.SettingFragment;
 import com.fongmi.android.tv.ui.fragment.SettingPersonalFragment;
 import com.fongmi.android.tv.ui.fragment.SettingPlayerFragment;
 import com.fongmi.android.tv.ui.fragment.SettingSubtitleFragment;
-import com.fongmi.android.tv.ui.fragment.SubtitleServicesFragment;
 import com.fongmi.android.tv.ui.fragment.VodFragment;
 import com.fongmi.android.tv.utils.CrashRestartMode;
 import com.fongmi.android.tv.utils.PreviousProcessCrashRecovery;
@@ -87,7 +83,6 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
     private boolean wideWindow;
     private int currentPosition;
     private boolean returnVodFromEnhance;
-    private int subtitleServicesReturnPosition = 2;
 
     @Override
     protected ViewBinding getBinding() {
@@ -109,7 +104,6 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
 
     @Override
     protected void initView(Bundle savedInstanceState) {
-        new ViewModelProvider(this).get(SiteViewModel.class).getAction().observe(this, result -> Notify.show(result.getMsg()));
         wideWindow = MobileWindow.isWide(this);
         returnVodFromEnhance = savedInstanceState != null && savedInstanceState.getBoolean(STATE_RETURN_VOD_FROM_ENHANCE);
         currentPosition = savedInstanceState == null ? 0 : savedInstanceState.getInt(STATE_CURRENT_POSITION, 0);
@@ -185,8 +179,6 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
             case 7 -> SettingTmdbFragment.newInstance();
             case 8 -> SettingAiFragment.newInstance();
             case 9 -> SettingAdFragment.newInstance();
-            case 10 -> SettingDetailFragment.newInstance();
-            case 11 -> SubtitleServicesFragment.newInstance();
             default -> null;
         });
         if (savedInstanceState == null) change(0);
@@ -287,11 +279,6 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
         else changeFragment(position);
     }
 
-    public void openSubtitleServices(int returnPosition) {
-        subtitleServicesReturnPosition = returnPosition;
-        change(11);
-    }
-
     public void setNavigationVisible(boolean visible) {
         RelativeLayout.LayoutParams params = (RelativeLayout.LayoutParams) mBinding.container.getLayoutParams();
         if (visible) {
@@ -325,6 +312,10 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
     public void onServerEvent(ServerEvent event) {
         if (event.type() == ServerEvent.Type.PUSH) VideoActivity.push(this, event.text());
         if (event.type() == ServerEvent.Type.SEARCH) SearchActivity.start(this, event.text());
+        // 网页搜索结果点击：与 App 内点击搜索结果一致，进入详情页而不是直接播放。
+        if (event.type() == ServerEvent.Type.DETAIL && !TextUtils.isEmpty(event.text()) && !TextUtils.isEmpty(event.name())) {
+            VideoActivity.start(this, event.text(), event.name(), event.extra());
+        }
     }
 
     @Override
@@ -389,7 +380,7 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
     }
 
     private boolean isSettingSubPageVisible() {
-        return mManager.isVisible(2) || mManager.isVisible(3) || mManager.isVisible(4) || mManager.isVisible(5) || mManager.isVisible(6) || mManager.isVisible(7) || mManager.isVisible(8) || mManager.isVisible(9) || mManager.isVisible(10);
+        return mManager.isVisible(2) || mManager.isVisible(3) || mManager.isVisible(4) || mManager.isVisible(5) || mManager.isVisible(6) || mManager.isVisible(7) || mManager.isVisible(8) || mManager.isVisible(9);
     }
 
     private void refreshWebHomeChromeLayout() {
@@ -518,6 +509,9 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
         }
     }
 
+    private static final long BACK_EXIT_INTERVAL_MS = 2000;
+    private long mLastBackTime;
+
     @Override
     protected void onBackInvoked() {
         if (mChrome != null && mChrome.consumeBack()) {
@@ -527,15 +521,55 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
         } else if (returnVodFromEnhance && mManager.isVisible(3)) {
             returnVodFromEnhance = false;
             change(0);
-        } else if (mManager.isVisible(11)) {
-            change(subtitleServicesReturnPosition);
         } else if (isSettingSubPageVisible()) {
+            // 设置子页：先让当前设置页回到顶部，再退回设置首页。
+            if (scrollVisibleSettingToTop()) return;
             change(1);
         } else if (mManager.isVisible(1)) {
+            // 设置首页：先回顶，再退回首页。
+            if (scrollVisibleSettingToTop()) return;
             change(0);
         } else if (mManager.canBack(0)) {
-            if (PlaybackService.isRunning()) Util.moveToBackground(this);
-            else super.onBackInvoked();
+            // VodFragment 已退到底层（筛选/搜索均已关闭）：先让首页列表回顶，
+            // 已在顶部时再交给双击退出。canBack 为 false 时由其内部 goBack 消费返回。
+            if (!scrollHomeToTop()) exitHome();
+        }
+    }
+
+    /**
+     * 让当前可见的设置 Fragment 的 NestedScrollView 回到顶部。
+     */
+    private boolean scrollVisibleSettingToTop() {
+        for (int i = 1; i <= 9; i++) {
+            if (!mManager.isVisible(i)) continue;
+            return scrollViewToTop(mManager.getFragment(i) == null ? null : mManager.getFragment(i).getView());
+        }
+        return false;
+    }
+
+    /**
+     * 首页列表回到顶部（复用 VodFragment 的回到顶部悬浮按钮能力）。
+     */
+    private boolean scrollHomeToTop() {
+        VodFragment vod = (VodFragment) mManager.getFragment(0);
+        if (vod == null || !vod.canScrollToTop()) return false;
+        vod.scrollToTop();
+        return true;
+    }
+
+    /**
+     * 首页双击返回才退出：第一次提示，时间窗内第二次才真正退出。
+     *
+     * <p>退出必须是「真的退出」：旧实现在播放中只把任务挪到后台，播放服务继续在后台出声，
+     * 用户看到的是「应用已经退出却还有声音」。现在与 TV 端一致，先停掉播放会话再结束任务。
+     */
+    private void exitHome() {
+        long now = SystemClock.elapsedRealtime();
+        if (now - mLastBackTime < BACK_EXIT_INTERVAL_MS) {
+            AppExitCoordinator.exit(this);
+        } else {
+            mLastBackTime = now;
+            Notify.show(R.string.app_exit_confirm);
         }
     }
 

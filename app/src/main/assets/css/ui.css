@@ -3856,3 +3856,24 @@ body.manage-page {
         overflow: auto;
     }
 }
+
+/* ══ Search Results ══ */
+.search-hint {
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--md-on-surface-variant);
+    padding: 10px 0 4px;
+}
+
+.search-hint.loading { color: var(--md-primary); }
+
+.search-result { padding-bottom: 8px; }
+
+.search-pic {
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+    border-radius: 6px;
+    object-fit: cover;
+    background: var(--md-surface-container-high);
+}

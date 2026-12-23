@@ -10,18 +10,9 @@ import java.util.Locale;
 public class SpiderDebug {
 
     private static final String TAG = SpiderDebug.class.getSimpleName();
-    private static volatile boolean logcatMirror = false;
 
     public static boolean isEnabled() {
         return DebugLogStore.isEnabled();
-    }
-
-    public static void setLogcatMirror(boolean enabled) {
-        logcatMirror = enabled;
-    }
-
-    public static boolean isLogcatMirrorEnabled() {
-        return logcatMirror;
     }
 
     /** Capture only: the runtime remains the sole owner of its Logcat/stdout output. */
@@ -50,7 +41,7 @@ public class SpiderDebug {
         if (!DebugLogStore.acceptsTag(tag)) return;
         String message = DiagnosticText.throwable(th);
         DebugLogStore.add(tag, message, true);
-        if (logcatMirror) Logger.t(safeTag(tag)).e(message);
+        Logger.t(safeTag(tag)).e(message);
     }
 
     public static void log(String msg) {
@@ -58,7 +49,7 @@ public class SpiderDebug {
         if (!DebugLogStore.acceptsTag(TAG)) return;
         DiagnosticText.Clean clean = DiagnosticText.clean(msg);
         DebugLogStore.addCleaned(TAG, clean, msg, false);
-        if (logcatMirror) Logger.t(TAG).d(clean.text());
+        Logger.t(TAG).d(clean.text());
     }
 
     public static void log(String tag, String msg, Object... args) {
@@ -67,7 +58,7 @@ public class SpiderDebug {
         String message = format(msg, args);
         DiagnosticText.Clean clean = DiagnosticText.clean(message);
         DebugLogStore.addCleaned(tag, clean, message, false);
-        if (logcatMirror) Logger.t(safeTag(tag)).d(clean.text());
+        Logger.t(safeTag(tag)).d(clean.text());
     }
 
     private static String safeTag(String tag) {

@@ -2,8 +2,6 @@ package com.fongmi.android.tv.bean;
 
 import android.text.TextUtils;
 
-import com.fongmi.android.tv.utils.EpisodeTitleFormatter;
-
 public class TmdbEpisode {
 
     private final int number;
@@ -69,7 +67,6 @@ public class TmdbEpisode {
     }
 
     public String getDisplayTitle() {
-        if (number <= 0 || EpisodeTitleFormatter.usesVarietyLabel(title)) return getTitle();
         return String.format("第%d集%s", number, TextUtils.isEmpty(title) ? "" : " - " + title);
     }
 }

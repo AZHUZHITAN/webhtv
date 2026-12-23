@@ -1,6 +1,5 @@
 package com.fongmi.android.tv.event;
 
-import com.fongmi.android.tv.bean.Result;
 import com.fongmi.android.tv.bean.Vod;
 
 import org.greenrobot.eventbus.EventBus;
@@ -13,14 +12,6 @@ public class RefreshEvent {
 
     public static void home() {
         EventBus.getDefault().post(new RefreshEvent(Type.HOME));
-    }
-
-    public static void homeContent(String siteKey) {
-        EventBus.getDefault().post(new HomeContent(siteKey));
-    }
-
-    public static void homeContentLoaded(String siteKey, Result result) {
-        EventBus.getDefault().post(new HomeContentLoaded(siteKey, result));
     }
 
     public static void category() {
@@ -130,15 +121,6 @@ public class RefreshEvent {
     public Vod getVod() {
         return vod;
     }
-
-    public record HomeContent(String siteKey) {
-
-        public boolean matchesSite(String key) {
-            return siteKey == null || siteKey.isEmpty() || siteKey.equals(key);
-        }
-    }
-
-    public record HomeContentLoaded(String siteKey, Result result) {}
 
     public enum Type {
         HOME, CATEGORY, HISTORY, KEEP, SIZE, UI_SCALE, THEME, LANGUAGE, LIVE, DETAIL, PLAYER, SUBTITLE, DANMAKU,

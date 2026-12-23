@@ -152,8 +152,7 @@ final class AutoPreloadPolicy {
         if (system.networkUsable()) {
             if (Boolean.FALSE.equals(system.available())) return Reason.NETWORK_UNAVAILABLE;
             if (Boolean.FALSE.equals(system.validated())) return Reason.NETWORK_UNVALIDATED;
-            if (system.dataSaver() == PlaybackAutoContext.DataSaverState.ENABLED
-                    && !Boolean.FALSE.equals(system.metered())) {
+            if (system.dataSaver() == PlaybackAutoContext.DataSaverState.ENABLED) {
                 return Reason.DATA_SAVER;
             }
         }
@@ -258,8 +257,7 @@ final class AutoPreloadPolicy {
             return Reason.THERMAL_MODERATE;
         }
         if (system.networkUsable()
-                && system.dataSaver() == PlaybackAutoContext.DataSaverState.WHITELISTED
-                && !Boolean.FALSE.equals(system.metered())) {
+                && system.dataSaver() == PlaybackAutoContext.DataSaverState.WHITELISTED) {
             return Reason.DATA_SAVER_WHITELISTED;
         }
         if (!system.explicitlySafe()) return Reason.SYSTEM_EVIDENCE_UNKNOWN;
@@ -694,7 +692,7 @@ final class AutoPreloadPolicy {
                     && Boolean.TRUE.equals(validated)
                     && Boolean.FALSE.equals(metered)
                     && Boolean.FALSE.equals(roaming)
-                    && dataSaver != PlaybackAutoContext.DataSaverState.UNKNOWN
+                    && dataSaver == PlaybackAutoContext.DataSaverState.DISABLED
                     && networkCostUsable
                     && networkCost == PlaybackAutoContext.NetworkCost.UNMETERED
                     && powerUsable

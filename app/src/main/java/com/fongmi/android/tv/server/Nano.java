@@ -3,7 +3,6 @@ package com.fongmi.android.tv.server;
 import com.fongmi.android.tv.api.config.LiveConfig;
 import com.fongmi.android.tv.bean.Device;
 import com.fongmi.android.tv.server.impl.Process;
-import com.fongmi.android.tv.server.process.Action;
 import com.fongmi.android.tv.server.process.Cache;
 import com.fongmi.android.tv.server.process.DebugLogs;
 import com.fongmi.android.tv.server.process.DriveCheck;
@@ -18,10 +17,12 @@ import com.fongmi.android.tv.server.process.PlaybackRecordApi;
 import com.fongmi.android.tv.server.process.Proxy;
 import com.fongmi.android.tv.server.process.CatMessage;
 import com.fongmi.android.tv.server.process.ConfigImport;
+import com.fongmi.android.tv.server.process.GithubProxySetup;
 import com.fongmi.android.tv.server.process.RemoteTrustSetup;
 import com.fongmi.android.tv.server.process.SpiderApi;
 import com.fongmi.android.tv.server.process.VodApi;
 import com.fongmi.android.tv.server.process.WebResourceGateway;
+import com.fongmi.android.tv.server.process.WebSearch;
 import com.github.catvod.crawler.SpiderDebug;
 import com.github.catvod.utils.Asset;
 
@@ -38,11 +39,6 @@ public class Nano extends NanoHTTPD {
     private static final String INDEX = "index.html";
 
     private List<Process> process;
-    private volatile Process mesh;
-
-    public void setMesh(Process handler) {
-        mesh = handler;
-    }
 
     public Nano(int port) {
         super(port);
@@ -51,7 +47,6 @@ public class Nano extends NanoHTTPD {
 
     private void addProcess() {
         process = new ArrayList<>();
-        process.add(new Action());
         process.add(new Cache());
         process.add(new DebugLogs());
         process.add(new DriveCheck());
@@ -65,9 +60,11 @@ public class Nano extends NanoHTTPD {
         process.add(new PlaybackRecordApi());
         process.add(new Proxy());
         process.add(new CatMessage());
+        process.add(new GithubProxySetup());
         process.add(new RemoteTrustSetup());
         process.add(new SpiderApi());
         process.add(new VodApi());
+        process.add(new WebSearch());
         process.add(new WebResourceGateway());
     }
 
@@ -90,14 +87,10 @@ public class Nano extends NanoHTTPD {
     @Override
     public Response serve(IHTTPSession session) {
         String url = session.getUri().trim();
-        if (meshRoute(url)) {
-            Process handler = mesh;
-            Response response = handler != null && handler.isRequest(session, url)
-                    ? handler.doResponse(session, url, java.util.Collections.emptyMap())
-                    : error(Response.Status.NOT_FOUND, "");
-            response.addHeader("Cache-Control", "no-store");
-            response.closeConnection(true);
-            return response;
+        if (LanTlsPolicy.rejectPlaintext(url)) {
+            Response denied = error(Response.Status.FORBIDDEN, "Secure LAN transport required");
+            denied.closeConnection(true);
+            return denied;
         }
         Map<String, String> files = new HashMap<>();
         boolean pcImport = ConfigImport.PATH.equals(url);
@@ -126,12 +119,7 @@ public class Nano extends NanoHTTPD {
         return newFixedLengthResponse(status == null ? Response.Status.BAD_REQUEST : status, MIME_PLAINTEXT, rejection.getMessage());
     }
 
-    private static boolean meshRoute(String url) {
-        return url.equals("/p2p") || url.startsWith("/p2p/");
-    }
-
     private boolean shouldParseBody(String url) {
-        if (meshRoute(url)) return false;
         return !"/api/playback/progress".equals(url)
                 && !"/api/playback/progress/batch".equals(url)
                 && !"/api/playback/progress/delete".equals(url)
@@ -141,7 +129,7 @@ public class Nano extends NanoHTTPD {
     }
 
     private boolean shouldLogRequest(String url) {
-        return !meshRoute(url) && !url.startsWith("/debug/");
+        return !url.startsWith("/debug/");
     }
 
     private void parse(IHTTPSession session, Map<String, String> files) {

@@ -120,6 +120,29 @@ public class PlayerManagerLifecycleSourceTest {
      * still names {@code stalledDurationMs()} kept the assertion green until comments were
      * stripped.
      */
+    @Test
+    public void longPauseThenResumeCannotTriggerStaleTimeoutLineSwitch() throws Exception {
+        String source = stripComments(readPlayerManager());
+        String pause = methodBody(source, "public void pause() {");
+        String play = methodBody(source, "public void play() {");
+        String stall = methodBody(source, "private void onBufferingStall(long positionMs, long bufferedPositionMs) {");
+        String timeout = methodBody(source, "private void onPlaybackTimeout() {");
+
+        assertTrue("pausing during BUFFERING must cancel the pending startup timeout",
+                pause.contains("App.removeCallbacks(runnable);"));
+        assertTrue("pausing must disarm the buffering stall watchdog so paused time never accumulates",
+                pause.contains("cancelBufferingStallWatchdog();"));
+        assertTrue("resuming a READY stream must drop any stale startup timeout",
+                play.contains("App.removeCallbacks(runnable);"));
+        assertTrue("both timeout paths must reject a stale timer on a healthy resumed stream",
+                stall.contains("if (isStaleResumeTimeout())")
+                        && timeout.contains("if (isStaleResumeTimeout())"));
+        assertTrue("the stale-resume guard must require READY + playWhenReady + playing",
+                source.contains("player.getPlaybackState() == Player.STATE_READY")
+                        && source.contains("player.getPlayWhenReady()")
+                        && source.contains("player.isPlaying()"));
+    }
+
     private static String stripComments(String source) {
         StringBuilder out = new StringBuilder(source.length());
         for (String line : source.split("\n", -1)) {

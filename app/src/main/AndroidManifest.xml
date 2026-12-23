@@ -171,11 +171,6 @@
         </receiver>
 
         <service
-            android:name=".playback.vod.isolation.VodResolveService"
-            android:exported="false"
-            android:process=":vod_preload" />
-
-        <service
             android:name=".service.PlaybackService"
             android:exported="true"
             android:foregroundServiceType="mediaPlayback">
@@ -228,20 +223,6 @@
             android:process=":origin_node"
             android:foregroundServiceType="mediaPlayback"
             android:stopWithTask="false" />
-
-        <service
-            android:name=".lanmesh.LanMeshService"
-            android:exported="false"
-            android:foregroundServiceType="dataSync|connectedDevice"
-            android:stopWithTask="false" />
-
-        <receiver
-            android:name=".lanmesh.LanMeshBootReceiver"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-            </intent-filter>
-        </receiver>
 
         <service
             android:name=".cache.CacheCleanupJobService"

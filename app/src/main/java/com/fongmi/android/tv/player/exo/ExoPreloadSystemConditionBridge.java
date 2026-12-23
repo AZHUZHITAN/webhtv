@@ -46,8 +46,7 @@ final class ExoPreloadSystemConditionBridge implements AutoCloseable {
             if (Boolean.FALSE.equals(network.validated())) {
                 return AutoPreloadPolicy.Reason.NETWORK_UNVALIDATED;
             }
-            if (network.dataSaverState() == PlaybackAutoContext.DataSaverState.ENABLED
-                    && !Boolean.FALSE.equals(network.metered())) {
+            if (network.dataSaverState() == PlaybackAutoContext.DataSaverState.ENABLED) {
                 return AutoPreloadPolicy.Reason.DATA_SAVER;
             }
         }

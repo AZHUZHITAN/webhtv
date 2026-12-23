@@ -13,20 +13,13 @@ import androidx.media3.common.C;
 import androidx.media3.common.Format;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.text.CueGroup;
-import androidx.media3.exoplayer.source.MediaPeriod;
-import androidx.media3.exoplayer.source.MediaSource;
-import androidx.media3.exoplayer.source.WrappingMediaSource;
 import androidx.media3.exoplayer.text.TextRenderer;
-import androidx.media3.exoplayer.upstream.Allocator;
 import androidx.media3.ui.PlayerView;
 
 import java.io.File;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
-import java.util.HashMap;
-import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * One engine-owned, optional ASS session. Playback callbacks only publish bounded input or time.
@@ -48,10 +41,6 @@ public final class ExoAssSession implements TextRenderer.Observer {
     private final long[] swapTimes = new long[4096];
     @Nullable private TextRenderer.Stream stream;
     @Nullable private TextRenderer.Stream displayingStream;
-    @Nullable private StreamState readingState;
-    @Nullable private StreamState displayingState;
-    private final IdentityHashMap<AssFontSet, FontOwner> fontOwners = new IdentityHashMap<>();
-    private final Map<Long, FontOwner> windowFontOwners = new HashMap<>();
     @Nullable private Format videoFormat;
     @Nullable private byte[] script;
     @Nullable private AssPacketInput packets;
@@ -80,9 +69,9 @@ public final class ExoAssSession implements TextRenderer.Observer {
     private int slowFrames;
     private final long[] nativeStats = new long[6];
 
-    /** Both ARM flavors package libass; native loading stays lazy until ASS is admitted. */
+    @Nullable
     public static ExoAssSession createIfEnabled(Context context, boolean tunneling) {
-        return new ExoAssSession(context, tunneling);
+        return Process.is64Bit() ? new ExoAssSession(context, tunneling) : null;
     }
 
     ExoAssSession(Context context, boolean tunneling) {
@@ -90,185 +79,26 @@ public final class ExoAssSession implements TextRenderer.Observer {
         this.tunneling = tunneling;
     }
 
-    @Nullable public AssFontSet createMediaFonts() {
+    /** Called for each foreground source; preload factories do not have this session. */
+    @Nullable public AssFontSet beginMediaFonts() {
         synchronized (lock) {
-            return enabled && !released ? new AssFontSet(this::onFontsChanged) : null;
-        }
-    }
-
-    public MediaSource bindMediaSource(MediaSource source, @Nullable AssFontSet fonts) {
-        if (fonts == null) return source;
-        synchronized (lock) {
-            if (released) {
-                fonts.close();
-                return source;
-            }
-            FontOwner owner = new FontOwner(fonts);
-            return new FontBoundMediaSource(this, source, owner);
+            if (fonts != null) fonts.close();
+            fonts = enabled && !released ? new AssFontSet(this::onFontsChanged) : null;
+            stream = displayingStream = null;
+            script = null;
+            packets = null;
+            videoFormat = null;
+            failure = "";
+            invalidateLocked();
+            return fonts;
         }
     }
 
     private void onFontsChanged(AssFontSet changed) {
         synchronized (lock) {
-            FontOwner owner = fontOwners.get(changed);
-            if (released || owner == null || owner.released) return;
-            boolean activeChanged = false;
-            for (StreamState slot : new StreamState[]{readingState, displayingState}) {
-                if (slot == null || slot.owner != owner) continue;
-                AssFontSet.Snapshot snapshot = changed.snapshot();
-                String reason = changed.failure();
-                boolean changedState = slot.fonts != snapshot
-                        || !reason.isEmpty() && !reason.equals(slot.failure);
-                slot.fonts = snapshot;
-                if (!reason.isEmpty()) slot.failure = reason;
-                activeChanged |= slot == displayingState && changedState;
-            }
-            if (activeChanged) {
-                syncDisplayingStateLocked();
-                invalidateLocked();
-            }
-        }
-    }
-
-    private void prepareMediaFonts(FontOwner owner) {
-        synchronized (lock) {
-            if (released) {
-                owner.released = true;
-                owner.fonts.close();
-            } else {
-                if (owner.released) {
-                    owner.fonts.resetForSourcePreparation();
-                    owner.released = false;
-                }
-                fontOwners.put(owner.fonts, owner);
-            }
-        }
-    }
-
-    private void registerPeriod(FontOwner owner, long windowSequence) {
-        synchronized (lock) {
-            if (released || owner.released) return;
-            owner.periodCounts.merge(windowSequence, 1, Integer::sum);
-            windowFontOwners.put(windowSequence, owner);
-        }
-    }
-
-    private void releasePeriod(FontOwner owner, long windowSequence) {
-        synchronized (lock) {
-            Integer count = owner.periodCounts.get(windowSequence);
-            if (count == null) return;
-            if (count > 1) owner.periodCounts.put(windowSequence, count - 1);
-            else {
-                owner.periodCounts.remove(windowSequence);
-                if (windowFontOwners.get(windowSequence) == owner) windowFontOwners.remove(windowSequence);
-            }
-        }
-    }
-
-    private void releaseMediaFonts(FontOwner owner) {
-        synchronized (lock) {
-            if (owner.released) return;
-            boolean activeChanged = false;
-            boolean presentationChanged = false;
-            for (StreamState slot : new StreamState[]{readingState, displayingState}) {
-                if (slot == null || slot.owner != owner) continue;
-                AssFontSet.Snapshot snapshot = owner.fonts.snapshot();
-                String reason = owner.fonts.failure();
-                if (slot == displayingState) presentationChanged = slot.fonts != snapshot
-                        || !reason.isEmpty() && !reason.equals(slot.failure);
-                slot.fonts = snapshot;
-                if (!reason.isEmpty()) slot.failure = reason;
-                slot.owner = null;
-                activeChanged |= slot == displayingState;
-            }
-            owner.released = true;
-            fontOwners.remove(owner.fonts);
-            windowFontOwners.values().removeIf(candidate -> candidate == owner);
-            owner.periodCounts.clear();
-            owner.fonts.close();
-            if (activeChanged) {
-                syncDisplayingStateLocked();
-                if (presentationChanged) invalidateLocked();
-            }
-        }
-    }
-
-    private static final class FontOwner {
-        final AssFontSet fonts;
-        final Map<Long, Integer> periodCounts = new HashMap<>();
-        boolean released;
-
-        FontOwner(AssFontSet fonts) { this.fonts = fonts; }
-    }
-
-    private static final class StreamState {
-        final TextRenderer.Stream stream;
-        @Nullable FontOwner owner;
-        AssFontSet.Snapshot fonts;
-        @Nullable byte[] script;
-        @Nullable AssPacketInput packets;
-        String failure;
-        String runtimeFailure = "";
-
-        StreamState(TextRenderer.Stream stream, @Nullable FontOwner owner) {
-            this.stream = stream;
-            this.owner = owner;
-            fonts = owner == null ? AssFontSet.EMPTY : owner.fonts.snapshot();
-            failure = owner == null ? "" : owner.fonts.failure();
-            packets = isPacketized(stream.format) ? new AssPacketInput() : null;
-        }
-    }
-
-    private static final class FontBoundMediaSource extends WrappingMediaSource {
-        private final ExoAssSession session;
-        private final FontOwner owner;
-        private final IdentityHashMap<MediaPeriod, Long> periods = new IdentityHashMap<>();
-
-        FontBoundMediaSource(ExoAssSession session, MediaSource source, FontOwner owner) {
-            super(source);
-            this.session = session;
-            this.owner = owner;
-        }
-
-        @Override
-        protected void prepareSourceInternal() {
-            session.prepareMediaFonts(owner);
-            try {
-                super.prepareSourceInternal();
-            } catch (RuntimeException | Error error) {
-                session.releaseMediaFonts(owner);
-                throw error;
-            }
-        }
-
-        @Override
-        public MediaPeriod createPeriod(MediaSource.MediaPeriodId id, Allocator allocator, long startPositionUs) {
-            long sequence = id.windowSequenceNumber;
-            session.registerPeriod(owner, sequence);
-            try {
-                MediaPeriod period = super.createPeriod(id, allocator, startPositionUs);
-                periods.put(period, sequence);
-                return period;
-            } catch (RuntimeException | Error error) {
-                session.releasePeriod(owner, sequence);
-                throw error;
-            }
-        }
-
-        @Override
-        public void releasePeriod(MediaPeriod period) {
-            Long sequence = periods.remove(period);
-            try {
-                super.releasePeriod(period);
-            } finally {
-                if (sequence != null) session.releasePeriod(owner, sequence);
-            }
-        }
-
-        @Override
-        protected void releaseSourceInternal() {
-            session.releaseMediaFonts(owner);
-            super.releaseSourceInternal();
+            if (released || fonts != changed) return;
+            if (!changed.failure().isEmpty()) failLocked(changed.failure());
+            else invalidateLocked();
         }
     }
 
@@ -303,8 +133,7 @@ public final class ExoAssSession implements TextRenderer.Observer {
             if (released || this.enabled == enabled) return;
             this.enabled = enabled;
             policyEpoch++;
-            if (enabled && displayingState != null) displayingState.runtimeFailure = "";
-            syncDisplayingStateLocked();
+            if (enabled) failure = fonts == null ? "" : fonts.failure();
             invalidateLocked();
         }
     }
@@ -315,14 +144,11 @@ public final class ExoAssSession implements TextRenderer.Observer {
         synchronized (lock) {
             if (released) return;
             released = true;
-            for (FontOwner owner : fontOwners.values()) { owner.released = true; owner.fonts.close(); }
-            fontOwners.clear();
-            windowFontOwners.clear();
-            readingState = displayingState = null;
+            if (fonts != null) fonts.close();
             fonts = null;
             script = null;
             packets = null;
-            stream = displayingStream = null;
+            stream = null;
             invalidateLocked();
             if (worker == null) releaseComplete = true;
         }
@@ -342,27 +168,30 @@ public final class ExoAssSession implements TextRenderer.Observer {
     public void onStream(TextRenderer.Stream stream, long generation) {
         synchronized (lock) {
             if (released) return;
-            FontOwner owner = windowFontOwners.get(stream.mediaPeriodId.windowSequenceNumber);
-            readingState = new StreamState(stream, owner);
             this.stream = stream;
             this.generation = generation;
+            displayingStream = null;
+            script = null;
+            packets = isPacketized(stream.format) ? new AssPacketInput() : null;
             ended = false;
+            positionUs = C.TIME_UNSET;
+            failure = fonts == null ? "" : fonts.failure();
             Log.i(TAG, "input stream=" + stream.sequence + " kind="
-                    + (readingState.packets != null ? "media3-ssa" : isExternal(stream.format) ? "full-ass" : "compat"));
-            if (displayingState == null) invalidateLocked();
+                    + (packets != null ? "media3-ssa" : isExternal(stream.format) ? "full-ass" : "compat"));
+            invalidateLocked();
         }
     }
 
     @Override
     public void onReset(TextRenderer.Stream stream, long generation, long positionUs) {
         synchronized (lock) {
-            if (released || readingState == null || readingState.stream.sequence != stream.sequence) return;
+            if (released || this.stream == null || this.stream.sequence != stream.sequence) return;
             this.generation = generation;
             this.positionUs = positionUs;
-            displayingState = readingState;
+            displayingStream = stream;
             ended = false;
-            syncDisplayingStateLocked();
-            // Complete scripts and packets survive seeks; ReadOrder deduplicates preroll.
+            // Complete scripts and already received packets remain available across seeks.
+            // Repeated Matroska preroll is deduplicated by its original ReadOrder.
             invalidateLocked();
         }
     }
@@ -370,28 +199,26 @@ public final class ExoAssSession implements TextRenderer.Observer {
     @Override
     public void onSample(TextRenderer.Stream stream, long generation, Format format, ByteBuffer data, long timeUs) {
         synchronized (lock) {
-            StreamState slot = readingState;
-            if (released || slot == null || slot.stream.sequence != stream.sequence
-                    || generation != this.generation || !slot.failure.isEmpty()
-                    || slot == displayingState && !failure.isEmpty()) return;
+            if (released || this.stream == null || this.stream.sequence != stream.sequence
+                    || generation != this.generation || !failure.isEmpty()) return;
             try {
-                if (slot.packets != null && isPacketized(format)) {
-                    if (data.hasRemaining() && slot.packets.add(data, timeUs, stream.offsetUs) && slot == displayingState) {
+                if (packets != null && isPacketized(format)) {
+                    if (data.hasRemaining() && packets.add(data, timeUs, stream.offsetUs)) {
+                        // Events are retained in order, not coalesced like clock notifications.
+                        // Keep the last presented frame visible while appending the next event.
                         clockVersion++;
                         scheduleLocked(true);
                     }
                     return;
                 }
-                if (!isExternal(format) || slot.script != null) return;
-                slot.script = AssInput.copy(data);
+                if (!isExternal(format) || script != null) return;
+                // At most one complete file is retained per selected stream. Seeks may redeliver it.
+                // No event/header/font queue uses a latest-wins policy.
+                script = AssInput.copy(data);
                 scripts++;
-                if (slot == displayingState) {
-                    syncDisplayingStateLocked();
-                    invalidateLocked();
-                }
+                invalidateLocked();
             } catch (IllegalArgumentException | ArithmeticException error) {
-                slot.failure = error.getMessage() == null ? "unknown" : error.getMessage();
-                if (slot == displayingState) failLocked(slot.failure);
+                failLocked(error.getMessage());
             }
         }
     }
@@ -401,25 +228,18 @@ public final class ExoAssSession implements TextRenderer.Observer {
                         long generation, long positionUs, long textOffsetUs, boolean started, boolean ended) {
         synchronized (lock) {
             if (released || stream == null || stream.sequence != readingStream.sequence || generation != this.generation) return;
-            StreamState nextDisplayed = null;
-            if (displayingStream != null) {
-                if (readingState != null && readingState.stream.sequence == displayingStream.sequence) nextDisplayed = readingState;
-                else if (this.displayingState != null && this.displayingState.stream.sequence == displayingStream.sequence)
-                    nextDisplayed = this.displayingState;
-            }
-            boolean switched = nextDisplayed != null && nextDisplayed != this.displayingState;
-            boolean control = this.ended != ended || switched || this.textOffsetUs != textOffsetUs;
+            boolean control = this.ended != ended || this.displayingStream != displayingStream
+                    || this.textOffsetUs != textOffsetUs;
             boolean changed = this.positionUs != positionUs || control;
-            if (switched) {
-                this.displayingState = nextDisplayed;
-                syncDisplayingStateLocked();
-            }
+            this.displayingStream = displayingStream;
             this.positionUs = positionUs;
             this.textOffsetUs = textOffsetUs;
             this.ended = ended;
             if (control) invalidateLocked();
             if (changed) {
                 clockVersion++;
+                // Actual renderer media time freezes on pause/buffering and already includes speed.
+                // There is no UI position polling or independent extrapolating timer.
                 scheduleLocked(false);
             }
         }
@@ -436,12 +256,9 @@ public final class ExoAssSession implements TextRenderer.Observer {
         synchronized (lock) {
             if (released) return;
             this.generation = generation;
-            readingState = displayingState = null;
             stream = displayingStream = null;
             script = null;
             packets = null;
-            fonts = null;
-            failure = "";
             ended = false;
             invalidateLocked();
         }
@@ -474,9 +291,8 @@ public final class ExoAssSession implements TextRenderer.Observer {
     }
 
     private boolean admittedLocked() {
-        StreamState active = displayingState;
-        if (!enabled || released || ended || active == null
-                || !(isExternal(active.stream.format) || isPacketized(active.stream.format))
+        if (!enabled || released || ended || stream == null
+                || !(isExternal(stream.format) || isPacketized(stream.format))
                 || !failure.isEmpty() || tunneling || videoFormat == null) return false;
         return AssVideoPolicy.supports(videoFormat);
     }
@@ -484,21 +300,13 @@ public final class ExoAssSession implements TextRenderer.Observer {
     private boolean renderableLocked() {
         return admittedLocked() && (script != null || packets != null && packets.size() > 0)
                 && surface != null && width > 0 && height > 0
-                && positionUs != C.TIME_UNSET && displayingStream != null;
-    }
-
-    private void syncDisplayingStateLocked() {
-        StreamState active = displayingState;
-        displayingStream = active == null ? null : active.stream;
-        script = active == null ? null : active.script;
-        packets = active == null ? null : active.packets;
-        fonts = active == null || active.owner == null ? null : active.owner.fonts;
-        failure = active == null ? "" : !active.runtimeFailure.isEmpty() ? active.runtimeFailure : active.failure;
+                && positionUs != C.TIME_UNSET && displayingStream != null
+                && displayingStream.sequence == stream.sequence;
     }
 
     private void invalidateLocked() {
         revision++;
-        state = released || !enabled || displayingState == null ? State.DISABLED
+        state = released || !enabled || stream == null ? State.DISABLED
                 : !failure.isEmpty() ? State.FALLBACK : admittedLocked() ? State.PREPARING : State.COMPAT;
         postUiLocked();
         scheduleLocked(true);
@@ -506,7 +314,6 @@ public final class ExoAssSession implements TextRenderer.Observer {
 
     private void failLocked(String reason) {
         failure = reason == null ? "unknown" : reason;
-        if (displayingState != null) displayingState.runtimeFailure = failure;
         Log.w(TAG, "fallback reason=" + failure + " generation=" + generation);
         invalidateLocked();
     }
@@ -556,15 +363,14 @@ public final class ExoAssSession implements TextRenderer.Observer {
                            AssFontSet.Snapshot fonts) { }
 
     private Request requestLocked() {
-        StreamState active = displayingState;
-        AssFontSet.Snapshot currentFonts = active == null ? AssFontSet.EMPTY : active.fonts;
-        boolean replay = handle == 0 || active == null || loadedStream != active.stream.sequence || loadedFonts != currentFonts;
+        AssFontSet.Snapshot currentFonts = fonts == null ? AssFontSet.EMPTY : fonts.snapshot();
+        boolean replay = handle == 0 || stream == null || loadedStream != stream.sequence || loadedFonts != currentFonts;
         List<AssPacketInput.Packet> chunks = packets == null ? List.of() : packets.after(replay ? 0 : loadedPacketCount);
-        return new Request(revision, clockVersion, active == null ? -1 : active.stream.sequence, generation,
+        return new Request(revision, clockVersion, stream == null ? -1 : stream.sequence, generation,
                 surfaceEpoch, layoutEpoch, policyEpoch, admittedLocked(), renderableLocked(), released,
-                packets == null ? script : active.stream.format.initializationData.get(1), packets != null,
+                packets == null ? script : stream.format.initializationData.get(1), packets != null,
                 chunks, packets == null ? 0 : packets.size(),
-                surface, width, height, videoFormat, positionUs, active == null ? 0 : active.stream.offsetUs, textOffsetUs,
+                surface, width, height, videoFormat, positionUs, stream == null ? 0 : stream.offsetUs, textOffsetUs,
                 currentFonts);
     }
 
@@ -699,10 +505,10 @@ public final class ExoAssSession implements TextRenderer.Observer {
             return new Diagnostics(state, failure, frames, percentile(renderTimes, count),
                     percentile(uploadTimes, count), percentile(swapTimes, count), maxRenderUs, staleFrames,
                     scripts, renderedTimeMs, generation, surfaceEpoch, layoutEpoch,
-                    displayingState == null ? -1 : displayingState.stream.sequence, nativeAlive, releaseComplete,
+                    stream == null ? -1 : stream.sequence, nativeAlive, releaseComplete,
                     thread != null && thread.isAlive(), thread == null ? -1 : thread.getThreadId(),
-                    displayingState == null ? 0 : displayingState.fonts.names().length,
-                    displayingState == null ? 0 : displayingState.fonts.bytes(),
+                    fonts == null ? 0 : fonts.snapshot().names().length,
+                    fonts == null ? 0 : fonts.snapshot().bytes(),
                     packets == null ? 0 : packets.size(), packets == null ? 0 : packets.bytes());
         }
     }

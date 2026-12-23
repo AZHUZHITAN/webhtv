@@ -116,6 +116,41 @@ public class SearchResultFilterTest {
         assertEquals(1, result.size());
     }
 
+    /**
+     * 详情页/播放页快搜用的宽松档：标题包含关键词即命中，不受覆盖率限制。
+     * 短词命中长标题（「主角」→「主角别卷了我当你爹」）在搜索页的严格档下只有 22% 覆盖率，
+     * 但站内快搜语义上「站源确实返回了这条结果」，包含关系本身就是强信号。
+     */
+    @Test
+    public void looseMatchAcceptsShortKeywordInsideLongTitle() {
+        assertTrue(SearchResultFilter.matchesLoose("主角", "主角别卷了我当你爹", 30));
+        assertTrue(SearchResultFilter.matchesLoose("主角", "主角之养老院里的梨园生", 30));
+    }
+
+    /**
+     * 长片名在站源侧常被插空格或加括号后缀，归一化后必须仍然命中。
+     * 这是电视端「长名字搜不出、短的可以」的直接原因。
+     */
+    @Test
+    public void looseMatchIgnoresPunctuationAndSpacesInLongTitles() {
+        assertTrue(SearchResultFilter.matchesLoose("我以毒士为子入残局", "我以毒士为子入残局", 30));
+        assertTrue(SearchResultFilter.matchesLoose("我以毒士为子入残局", "我以毒士为子 入残局", 30));
+        assertTrue(SearchResultFilter.matchesLoose("我以毒士为子入残局", "我以毒士为子入残局（国语）", 30));
+        assertTrue(SearchResultFilter.matchesLoose("我以毒士为子入残局", "我以毒士为子入残局高清完整版", 30));
+    }
+
+    @Test
+    public void looseMatchStillRejectsUnrelatedTitles() {
+        assertFalse(SearchResultFilter.matchesLoose("我以毒士为子入残局", "三体", 30));
+        // 宽松档的定义就是「包含即命中」，与阈值无关：站源确实返回了这条结果。
+        assertTrue(SearchResultFilter.matchesLoose("庆余年", "庆余年2", 100));
+    }
+
+    @Test
+    public void looseMatchWithZeroSimilarityAcceptsEverything() {
+        assertTrue(SearchResultFilter.matchesLoose("庆余年", "长相守", 0));
+    }
+
     private Vod vod(String name) {
         return new Vod() {
             @Override

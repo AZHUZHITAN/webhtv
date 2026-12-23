@@ -56,6 +56,7 @@ public class KeepActivity extends BaseActivity implements KeepAdapter.OnClickLis
         setSupportActionBar(mBinding.toolbar);
         setEmptyContent();
         setRecyclerView();
+        getKeep();
     }
 
     /**
@@ -98,7 +99,7 @@ public class KeepActivity extends BaseActivity implements KeepAdapter.OnClickLis
     }
 
     private void getKeep() {
-        mAdapter.setItems(Keep.getVodForDisplay(), () -> {
+        mAdapter.setItems(Keep.getVod(), () -> {
             mBinding.recycler.post(this::updateMarquee);
         });
     }
@@ -147,7 +148,7 @@ public class KeepActivity extends BaseActivity implements KeepAdapter.OnClickLis
         VodConfig.load(config, new Callback() {
             @Override
             public void success() {
-                VideoActivity.keep(getActivity(), item.getSiteKey(), item.getVodId(), item.getVodName(), item.getVodPic());
+                VideoActivity.collect(getActivity(), item.getSiteKey(), item.getVodId(), item.getVodName(), item.getVodPic());
             }
 
             @Override
@@ -178,7 +179,7 @@ public class KeepActivity extends BaseActivity implements KeepAdapter.OnClickLis
         Config config = Config.find(item.getCid());
         if (config == null) SearchActivity.start(this, item.getVodName());
         else if (item.getCid() != VodConfig.getCid()) loadConfig(config, item);
-        else VideoActivity.keep(this, item.getSiteKey(), item.getVodId(), item.getVodName(), item.getVodPic());
+        else VideoActivity.collect(this, item.getSiteKey(), item.getVodId(), item.getVodName(), item.getVodPic());
     }
 
     @Override

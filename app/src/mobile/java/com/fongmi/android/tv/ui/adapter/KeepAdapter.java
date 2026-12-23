@@ -92,11 +92,11 @@ public class KeepAdapter extends BaseDiffAdapter<Keep, KeepAdapter.ViewHolder> {
         String label = item.getProgressLabel();
         holder.binding.remark.setVisibility(label.isEmpty() || label.equals(item.getVodName()) ? View.INVISIBLE : View.VISIBLE);
         holder.binding.remark.setText(label);
-        long duration = Math.max(0, item.getDuration());
-        long pos = Math.max(0, Math.min(item.getPosition(), duration));
-        holder.binding.progress.setVisibility(!delete && duration > 0 ? View.VISIBLE : View.GONE);
-        holder.binding.progress.setMax(1000);
-        holder.binding.progress.setProgress(duration > 0 ? (int) (1000.0 * pos / duration) : 0, false);
+        long duration = item.getDuration();
+        long pos = item.getPosition();
+        holder.binding.progress.setVisibility(!delete && (duration > 0 || pos > 0) ? View.VISIBLE : View.GONE);
+        holder.binding.progress.setMax(duration > 0 ? (int) Math.min(Integer.MAX_VALUE, duration) : 1);
+        holder.binding.progress.setProgress(duration > 0 ? (int) Math.min(Math.min(pos, duration), Integer.MAX_VALUE) : 0, false);
         holder.binding.playback.setVisibility(View.GONE);
         holder.binding.delete.setVisibility(!delete ? View.GONE : View.VISIBLE);
         ImgUtil.load(item.getVodName(), item.getVodPic(), holder.binding.image);

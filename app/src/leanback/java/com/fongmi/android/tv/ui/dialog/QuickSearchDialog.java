@@ -1,14 +1,18 @@
 package com.fongmi.android.tv.ui.dialog;
 
 import android.app.Dialog;
+import android.content.Context;
 import android.content.DialogInterface;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -35,6 +39,7 @@ public class QuickSearchDialog extends BaseAlertDialog implements QuickAdapter.O
     private DialogQuickSearchBinding binding;
     private QuickAdapter.OnClickListener listener;
     private DialogInterface.OnDismissListener dismissListener;
+    private OnSearchListener searchListener;
     private QuickAdapter adapter;
     private boolean firstItemFocused;
     private boolean draining;
@@ -43,6 +48,8 @@ public class QuickSearchDialog extends BaseAlertDialog implements QuickAdapter.O
     private int progressTotal;
     private boolean searchFinished;
     private String currentSiteKey = "";
+    private String keyword;
+    private String title;
 
     public QuickSearchDialog() {
         pending = new ArrayList<>();
@@ -50,6 +57,28 @@ public class QuickSearchDialog extends BaseAlertDialog implements QuickAdapter.O
 
     public static QuickSearchDialog create() {
         return new QuickSearchDialog();
+    }
+
+    /**
+     * 与手机版同名同签名，供 main 源集反射调用（TmdbDetailActivity 的融合详情快搜）。
+     */
+    public interface OnSearchListener {
+        void onSearch(String keyword);
+    }
+
+    public QuickSearchDialog title(String title) {
+        this.title = title;
+        return this;
+    }
+
+    public QuickSearchDialog keyword(String keyword) {
+        this.keyword = keyword;
+        return this;
+    }
+
+    public QuickSearchDialog searchListener(OnSearchListener listener) {
+        this.searchListener = listener;
+        return this;
     }
 
     public QuickSearchDialog listener(QuickAdapter.OnClickListener listener) {
@@ -80,6 +109,22 @@ public class QuickSearchDialog extends BaseAlertDialog implements QuickAdapter.O
         drainPending();
     }
 
+    /**
+     * 清空当前结果。手机版同名同签名，main 源集改关键词重搜时依赖它：
+     * 没有 clear() 就只能整体关掉弹窗重开，用户会看到闪一下。
+     */
+    public void clear() {
+        pending.clear();
+        draining = false;
+        firstItemFocused = false;
+        if (adapter != null) adapter.clear();
+        if (binding != null) {
+            binding.recycler.setVisibility(View.GONE);
+            binding.loading.setVisibility(View.VISIBLE);
+        }
+        updateLoading();
+    }
+
     public void setProgress(int current, int total, boolean finished) {
         progressTotal = Math.max(0, total);
         progressCurrent = Math.max(0, Math.min(current, progressTotal));
@@ -104,6 +149,15 @@ public class QuickSearchDialog extends BaseAlertDialog implements QuickAdapter.O
     @Override
     protected void initView() {
         panelWidth = Math.round(ResUtil.getScreenWidth() * 0.42f);
+        binding.title.setText(title);
+        binding.keyword.setText(keyword);
+        binding.keyword.setSelection(binding.keyword.length());
+        binding.search.setOnClickListener(view -> submitSearch());
+        binding.keyword.setOnEditorActionListener((view, actionId, event) -> {
+            if (actionId != EditorInfo.IME_ACTION_SEARCH) return false;
+            submitSearch();
+            return true;
+        });
         binding.recycler.setHasFixedSize(true);
         binding.recycler.setItemAnimator(null);
         binding.recycler.addItemDecoration(new SpaceItemDecoration(1, 8));
@@ -114,6 +168,26 @@ public class QuickSearchDialog extends BaseAlertDialog implements QuickAdapter.O
         updateProgress();
         drainPending();
         binding.loading.requestFocus();
+    }
+
+    /**
+     * 用户在弹窗里改关键词后重搜。长标题搜不到时可以直接删掉后半段再搜。
+     */
+    private void submitSearch() {
+        if (binding == null) return;
+        String value = binding.keyword.getText() == null ? "" : binding.keyword.getText().toString().trim();
+        if (TextUtils.isEmpty(value)) return;
+        keyword = value;
+        binding.title.setText(getString(R.string.detail_search, value));
+        hideKeyboard();
+        clear();
+        if (searchListener != null) searchListener.onSearch(value);
+    }
+
+    private void hideKeyboard() {
+        InputMethodManager manager = (InputMethodManager) requireContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (manager != null) manager.hideSoftInputFromWindow(binding.keyword.getWindowToken(), 0);
+        binding.keyword.clearFocus();
     }
 
     private void drainPending() {

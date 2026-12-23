@@ -125,58 +125,24 @@ public class TmdbDetailActivityLayoutTest {
         Path sourcePath = findMainJavaPath().resolve(Path.of("com", "fongmi", "android", "tv", "ui", "activity", "TmdbDetailActivity.java"));
         String source = new String(Files.readAllBytes(sourcePath), StandardCharsets.UTF_8);
         int load = source.indexOf("private TmdbLoadResult loadTmdbResult()");
-        int helper = source.indexOf("private AutoTmdbMatch searchResolvedTmdbMatch(String rawTitle,");
+        int helper = source.indexOf("private AutoTmdbMatch searchResolvedTmdbMatch()");
         int queryFilter = source.indexOf("private List<String> automaticTmdbQueries");
-        String strict = javaBlockAt(source, "private TmdbItem chooseStrictTmdbMatch(");
+        int exactTie = source.indexOf("private boolean shouldAcceptFirstExactTmdbCandidate");
 
         assertTrue(sourcePath + " is missing loadTmdbResult", load >= 0);
         assertTrue("automatic TMDB detail matching must use resolved title candidates before search",
-                source.indexOf("AutoTmdbMatch autoMatch = searchResolvedTmdbMatch(getTmdbRawTitle(), vod, requests);", load) > load);
+                source.indexOf("AutoTmdbMatch autoMatch = searchResolvedTmdbMatch();", load) > load);
         assertTrue("automatic TMDB detail matching must run MediaTitleResolver for ai-title diagnostics",
                 helper > load && source.indexOf("MediaTitleResolver resolver = new MediaTitleResolver();", helper) > helper);
         assertTrue("automatic TMDB detail matching must not fall back to obfuscated raw titles when parser cleaned them",
                 queryFilter > helper && source.indexOf("shouldSkipRawTmdbQuery(rawTitle, resolution)", queryFilter) > queryFilter);
-        int originalSearch = source.indexOf("AutoTmdbMatch match = searchResolvedTmdbMatch(rawTitle, resolution, attempted, requests);", helper);
+        int originalSearch = source.indexOf("AutoTmdbMatch match = searchResolvedTmdbMatch(rawTitle, resolution, attempted);", helper);
         int cleaned = source.indexOf("resolver.queryCleanedTitles(request, 4)", originalSearch);
         int aiFallback = source.indexOf("resolver.resolveWithAiFallback(aiRequest)", originalSearch);
         assertTrue("automatic TMDB detail matching must try code-cleaned title candidates before AI fallback",
                 originalSearch > helper && cleaned > originalSearch && aiFallback > cleaned);
-        assertTrue("equal scores must wait for source evidence, not take the first search hit",
-                strict.contains("gap >= 50") && !strict.contains("shouldAcceptFirstExactTmdbCandidate"));
-    }
-
-    @Test
-    public void sourceSearchRespectsResolvedTitleAndRawFallback() {
-        String raw = "站源原名 (2025) 4K";
-        assertEquals("手选片名", TmdbDetailActivity.sourceSearchKeyword(raw, " 手选片名 ", "TMDB 片名"));
-        assertEquals("TMDB 片名", TmdbDetailActivity.sourceSearchKeyword(raw, "  ", "TMDB 片名"));
-        assertEquals(raw, TmdbDetailActivity.sourceSearchKeyword(raw, null, " "));
-        assertEquals(raw, TmdbDetailActivity.sourceSearchKeyword(raw, "", null));
-    }
-
-    @Test
-    public void sourceSearchUsesActiveMetadataWithoutChangingTheBindingKey() throws Exception {
-        String source = readJava("com", "fongmi", "android", "tv", "ui", "activity", "TmdbDetailActivity.java");
-        String body = javaBlockAt(source, "private String getSourceSearchKeyword()");
-        assertTrue(body.contains("MetadataPreferences.isEnabled()") && body.contains("metadataOverlay.title()"));
-        assertTrue(body.contains("metadataOverlayRevision == MetadataPreferences.policyRevision()"));
-        assertTrue(body.contains("isTmdbAllowedForCurrentSite()") && body.contains("matchedTmdbTitle()"));
-        assertTrue(body.contains("getTmdbRawTitle()") && !body.contains("vod.setName("));
-        for (String action : List.of("private void changeSource()", "private void tryAutoChangeSource()",
-                "private void openInlineSourceSearch()", "private boolean openGlobalSourceSearch()")) {
-            assertTrue(action, javaBlockAt(source, action).contains("getSourceSearchKeyword()"));
-        }
-    }
-
-    @Test
-    public void manualChoiceInvalidatesAutomaticPublicationBeforeStateChanges() throws Exception {
-        String source = readJava("com", "fongmi", "android", "tv", "ui", "activity", "TmdbDetailActivity.java");
-        String complete = javaBlockAt(source, "private void completeTmdbLoad(");
-        int guard = complete.indexOf("autoTmdbApplyGeneration != tmdbApplyGeneration", complete.indexOf("runOnAliveUi("));
-        assertTrue(guard >= 0 && guard < complete.indexOf("applyTmdbResult(finalResult)"));
-        assertTrue(javaBlockAt(source, "private void loadContent(").contains("autoTmdbApplyGeneration = tmdbApplyGeneration;"));
-        assertTrue(javaBlockAt(source, "private void applyManualTmdb(").contains("++tmdbApplyGeneration"));
-        assertTrue(complete.contains("isSupersededByManualMatch("));
+        assertTrue("automatic TMDB detail matching must accept exact same-title ties from TMDB search order",
+                exactTie > 0 && source.indexOf("shouldAcceptFirstExactTmdbCandidate(best, second, keyword, sourceVod)", load) > load);
     }
 
     @Test
@@ -208,8 +174,8 @@ public class TmdbDetailActivityLayoutTest {
     public void independentTmdbDetailUsesSearchKeywordAfterCardNameAndBeforeCleanedAiFallback() throws Exception {
         String source = readJava("com", "fongmi", "android", "tv", "ui", "activity", "TmdbDetailActivity.java");
         int getter = source.indexOf("private String getTmdbSearchKeyword()");
-        int match = source.indexOf("private AutoTmdbMatch searchResolvedTmdbMatch(String rawTitle, @Nullable Vod sourceVod, MatchDetailRequests requests)");
-        int card = source.indexOf("searchResolvedTmdbMatch(rawTitle, resolution, attempted, requests)", match);
+        int match = source.indexOf("private AutoTmdbMatch searchResolvedTmdbMatch(String rawTitle, @Nullable Vod sourceVod)");
+        int card = source.indexOf("searchResolvedTmdbMatch(rawTitle, resolution, attempted)", match);
         int keyword = source.indexOf("searchResolvedTmdbMatch(rawTitle, searchKeyword,", card);
         int cleaned = source.indexOf("resolver.queryCleanedTitles(request, 4)", keyword);
         int ai = source.indexOf("resolver.resolveWithAiFallback(aiRequest)", cleaned);
@@ -343,7 +309,7 @@ public class TmdbDetailActivityLayoutTest {
         assertTrue("cross-source history must be re-resolved before episode cards and resume labels render",
                 renderEpisodes > reloadHistory);
         assertTrue("history reload must use the explicit matched TMDB identity",
-                source.contains("History.findPlayback(getHistoryKey(), List.of(vod.getName(), getNameText()), vod.getFlags(), matchedTmdbItem, sourceTitleSeasonNumber(), getKeepKey())"));
+                source.contains("History.findPlayback(getHistoryKey(), List.of(vod.getName(), getNameText()), vod.getFlags(), matchedTmdbItem, sourceTitleSeasonNumber())"));
     }
 
     @Test
@@ -575,7 +541,8 @@ public class TmdbDetailActivityLayoutTest {
         String source = readJava("com", "fongmi", "android", "tv", "ui", "activity", "TmdbDetailActivity.java");
 
         assertTrue("inline search must reuse the native incremental search stream, not a one-shot dialog",
-                source.contains("inlineSearchModel().searchContent(sites, keyword, true);")
+                (source.contains("inlineSearchModel().searchContent(sites, keyword, !leanback);")
+                        || source.contains("inlineSearchModel().searchContent(sites, keyword, true);"))
                         && source.contains("inlineSearchModel().getSearch().observe(this, result ->")
                         && source.contains("inlineSearchModel().getSearchProgress().observe(this, progress ->"));
 
@@ -617,6 +584,22 @@ public class TmdbDetailActivityLayoutTest {
                         && source.indexOf("inlineQuickSearchDialog = null;", close) < source.indexOf("invokeQuiet(dialog, \"dismissAllowingStateLoss\"", close));
         assertTrue("reloading the detail page must tear down any open inline search",
                 source.indexOf("closeInlineSearch();", source.indexOf("private void resetDetailState()")) > source.indexOf("private void resetDetailState()"));
+    }
+
+    @Test
+    public void tvInlineSourceSearchUsesAllSearchableSitesLikeMobileNativeSearch() throws Exception {
+        String source = readJava("com", "fongmi", "android", "tv", "ui", "activity", "TmdbDetailActivity.java");
+        int start = source.indexOf("private void startInlineSourceSearch(String keyword) {");
+        int end = source.indexOf("\n    }", start);
+        String body = source.substring(start, end);
+
+        assertTrue("TV inline search must key off leanback flavor", body.contains("boolean leanback = Util.isLeanback();"));
+        assertTrue("TV inline search must include every searchable site", body.contains("if (leanback) {")
+                && body.contains("!site.isSearchable()"));
+        assertTrue("mobile inline search must keep the change-source candidate filter",
+                body.contains("else if (!isChangeSourceCandidate(site))"));
+        assertTrue("TV inline search must not apply the quick-search-only site filter",
+                body.contains("inlineSearchModel().searchContent(sites, keyword, !leanback);"));
     }
 
     /**
@@ -694,7 +677,9 @@ public class TmdbDetailActivityLayoutTest {
 
         assertTrue("detail page must decide whether its mode owns an inline player", method >= 0);
         assertTrue("colorful detail must leave PlaybackService ownership to each standalone VideoActivity",
-                body.contains("return modeController.shouldBindPlaybackService();")
+                // 换源会话（isOriginSession）在详情页内联播放，必须自己绑服务；
+                // 其余模式一律把服务归属交给独立 VideoActivity。
+                body.contains("return isOriginSession() || modeController.shouldBindPlaybackService();")
                         && !body.contains("isFusionMode()")
                         && !body.contains("isPlayerMode()"));
     }
@@ -2379,12 +2364,18 @@ public class TmdbDetailActivityLayoutTest {
                 helper.contains("R.dimen.webhtv_focus_ring_width")
                         && !helper.contains("private static final int FOCUS_STROKE_DP")
                         && helper.contains("int focus = ThemeController.focusRingColor(card.getContext());")
-                        && helper.contains("card.setStrokeColor(focused ? focus : strokeColor);")
-                        && helper.contains("card.setForeground(focused ? foregroundBorder(card, focus, focusWidth) : null);")
+                        && helper.contains("card.setStrokeColor(focused ? state.focus : strokeColor);")
+                        // 焦点前景按卡片缓存（state.focusForeground），颜色/宽度变化才重建，
+                        // 避免每次焦点切换新建 drawable；切换时只做引用赋值。
+                        && helper.contains("state.focusForeground = foregroundBorder(card, focus, state.focusWidth);")
+                        && helper.contains("card.setForeground(focused ? state.focusForeground : null);")
                         && helper.contains("drawable.setColor(Color.TRANSPARENT);")
+                        // 焦点反馈只允许「边框环」：显式重置缩放并取消残留动画，
+                        // 与「焦点缩放倍率」体系的 scaleX(focused*1.1) 写法互斥。
                         && !helper.contains("FOCUS_SCALE")
-                        && !helper.contains("scaleX(")
-                        && !helper.contains("scaleY("));
+                        && helper.contains("card.setScaleX(1f);")
+                        && helper.contains("card.setScaleY(1f);")
+                        && helper.contains("card.animate().cancel();"));
 
         String castAdapter = readJava("com", "fongmi", "android", "tv", "ui", "adapter", "TmdbCastAdapter.java");
         assertTrue("cast/creator cards should use the same stroke-only helper instead of foreground activation",
@@ -2472,7 +2463,9 @@ public class TmdbDetailActivityLayoutTest {
                 alignHorizontal.contains("binding.episodeContainer.getPaddingLeft()")
                         && alignHorizontal.contains("binding.episodeContainer.getPaddingRight()")
                         && alignHorizontal.contains("focusedView.getLeft() + focusedView.getWidth() / 2")
-                        && alignHorizontal.contains("binding.episodeContainer.smoothScrollBy(delta, 0);"));
+                        // 2026-11-25：遥控连续切集时 smoothScroll 动画会堆积导致卡顿，
+                        // 聚焦对齐改为 scrollBy 即时定位（对齐量 ≤2dp 时跳过）。
+                        && alignHorizontal.contains("binding.episodeContainer.scrollBy(delta, 0);"));
     }
 
     @Test
@@ -3214,8 +3207,8 @@ public class TmdbDetailActivityLayoutTest {
                         && adapter.indexOf("TmdbCardFocusHelper.foregroundBorder(holder.binding.getRoot(), focusStroke, focusWidth)", method) > method
                         && !adapter.contains("private static final int FOCUS_STROKE_DP")
                         && adapter.indexOf("holder.binding.getRoot().setForeground(foreground);", method) > method);
-        assertTrue("currently playing episode cards must keep the green active border when not focused",
-                adapter.contains("private int activeStrokeColor = 0xFF2CC56F;")
+        assertTrue("currently playing episode cards must use the white focus-colored active border when not focused",
+                adapter.contains("private int activeStrokeColor = 0xFFFFFFFF;")
                         && adapter.indexOf("activated ? ACTIVE_STROKE_DP : 0", method) > method);
         assertTrue("focused episode cards must avoid scale focus because detail rows clip enlarged cards",
                 !adapter.contains("FOCUS_SCALE")
@@ -3366,16 +3359,8 @@ public class TmdbDetailActivityLayoutTest {
                 startBody.contains("setInlineSpeed(getInlinePlaybackSpeed());"));
         assertTrue("native enhanced prepare must reapply the resolved playback speed",
                 prepareBody.contains("setInlineSpeed(getInlinePlaybackSpeed());"));
-        String speedUp = javaBlockAt(source, "public void onSpeedUp()");
-        assertTrue(speedUp.contains("beginTemporarySpeed(") && !speedUp.contains("setInlineSpeed("));
-        assertTrue("only the manager that issued the token may end this hold",
-                speedEndBody.contains("owner.endTemporarySpeed(token)") && !speedEndBody.contains("setInlineSpeed("));
-        assertTrue(javaBlockAt(source, "protected void onPause()").contains("onSpeedEnd();"));
-        assertTrue(javaBlockAt(source, "public void onWindowFocusChanged(").contains("onSpeedEnd();"));
-        String dispatch = javaBlockAt(source, "public boolean dispatchKeyEvent(KeyEvent event)");
-        int release = dispatch.indexOf("if (event.getDownTime() == inlineKeySpeedDownTime) onSpeedEnd();");
-        assertTrue("key release must stay paired even if controls took focus during the hold",
-                release >= 0 && release < dispatch.indexOf("handleDetailEpisodeNavigationKey(event)"));
+        assertTrue("native enhanced long-press release must restore the resolved playback speed",
+                speedEndBody.contains("history == null ? inlineGestureSpeed : getInlinePlaybackSpeed()"));
         assertTrue("native enhanced speed cycle must save a per-show override",
                 changeSpeedBody.contains("history.setUserSpeed(player().getSpeed())"));
         assertTrue("native enhanced speed toggle must save a per-show override",
@@ -3972,40 +3957,6 @@ public class TmdbDetailActivityLayoutTest {
         int stop = body.indexOf("stopPlayback();");
         int finish = body.indexOf("finish();");
         assertTrue("leaving inline detail must stop playback before finish", stop >= 0 && finish > stop);
-    }
-
-    @Test
-    public void inlineHistoryWritesNeverBlockMainThreadAndUseSerializedSnapshots() throws Exception {
-        String source = readJava("com", "fongmi", "android", "tv", "ui", "activity", "TmdbDetailActivity.java");
-        String saveBody = javaBlockAt(source, "private void saveInlineHistory()");
-        String syncBody = javaBlockAt(source, "private void syncInlineHistory()");
-        String resetBody = javaBlockAt(source, "private void resetInlineHistoryIfNearEnding()");
-        String subtitleBody = javaBlockAt(source, "private void persistHistorySubtitleSource()");
-        String refreshTitleBody = javaBlockAt(source, "private void refreshCurrentHistoryEpisodeTitle()");
-
-        assertFalse("saveInlineHistory must not block main thread with synchronous history.merge().save()",
-                saveBody.contains("history.merge().save()"));
-        assertTrue("saveInlineHistory must markSynced, copy a snapshot, and persist via HistoryWriteQueue",
-                saveBody.contains("history.markSynced()")
-                        && saveBody.contains("history.copy()")
-                        && saveBody.contains("snapshot.saveSnapshot(true)")
-                        && saveBody.contains("HistoryWriteQueue.execute("));
-        assertTrue("syncInlineHistory must markSynced and persist an isolated snapshot via HistoryWriteQueue",
-                syncBody.contains("history.markSynced()")
-                        && syncBody.contains("history.copy()")
-                        && syncBody.contains("HistoryWriteQueue.execute(")
-                        && !syncBody.contains("Task.execute("));
-        assertTrue("resetInlineHistoryIfNearEnding must persist an isolated snapshot via HistoryWriteQueue",
-                resetBody.contains("history.copy()")
-                        && resetBody.contains("HistoryWriteQueue.execute(")
-                        && !resetBody.contains("Task.execute("));
-        assertTrue("persistHistorySubtitleSource must share HistoryWriteQueue ordering",
-                subtitleBody.contains("HistoryWriteQueue.execute(")
-                        && !subtitleBody.contains("Task.execute("));
-        assertFalse("refreshCurrentHistoryEpisodeTitle must not block main thread with saved.save()",
-                refreshTitleBody.contains("saved.save()"));
-        assertTrue("refreshCurrentHistoryEpisodeTitle must persist snapshot via HistoryWriteQueue",
-                refreshTitleBody.contains("HistoryWriteQueue.execute("));
     }
 
 }

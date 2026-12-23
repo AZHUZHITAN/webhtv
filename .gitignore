@@ -2,7 +2,6 @@
 .idea/
 .vscode/
 .gradle/
-.cxx/
 build/
 .cxx/
 dist/

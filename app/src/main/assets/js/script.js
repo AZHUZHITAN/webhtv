@@ -12,7 +12,67 @@ let danmakuSize = 25;
 let dialogClosing = false;
 
 function search() {
-    doAction('search', { word: $('#keyword').val() });
+    const word = $('#keyword').val().trim();
+    if (!word) { warnToast('請輸入關鍵字'); return; }
+    renderSearchHint('搜尋中…', true);
+    $('#searchResult').html('');
+    // 搜尋走只讀的 /api/search：/action 與 /manage/action 在明文 HTTP 下會被直接拒絕，
+    // 舊版把搜尋發到那裡，頁面表現為「點了沒反應」。
+    $.ajax({ url: '/api/search', type: 'post', data: { word }, timeout: 20000, cache: false })
+        .done(function (res) {
+            renderSearchResult(res);
+        })
+        .fail(function () {
+            renderSearchHint('搜尋失敗，請稍後重試', false);
+        });
+}
+
+function openSearchResult(el) {
+    if (!el || !el.dataset) return;
+    $.ajax({
+        url: '/api/detail',
+        type: 'post',
+        data: {
+            vod_id: el.dataset.id || '',
+            site_key: el.dataset.site || '',
+            vod_name: el.dataset.name || '',
+            token: el.dataset.token || ''
+        },
+        timeout: 20000,
+        cache: false
+    }).done(function (res) {
+        warnToast((res && res.msg) || '已在設備上打開詳情');
+    }).fail(function () {
+        warnToast('打開失敗，請稍後重試');
+    });
+}
+
+function renderSearchResult(res) {
+    const list = (res && res.list) || [];
+    if (res && res.code < 0) { renderSearchHint(res.msg || '搜尋失敗', false); return; }
+    if (!list.length) { renderSearchHint((res && res.msg) || '沒有搜尋到結果', false); return; }
+    renderSearchHint('找到 ' + list.length + ' 條結果', false);
+    const html = list.map(function (item) {
+        const name = escHtml(item.vod_name || '');
+        const remark = escHtml(item.vod_remarks || '');
+        const site = escHtml(item.site || '');
+        const pic = item.vod_pic ? `<img class="search-pic" src="${escHtml(item.vod_pic)}" alt="" onerror="this.style.display='none'" />` : '';
+        const attrs = `data-id="${escHtml(item.vod_id || '')}" data-site="${escHtml(item.site_key || '')}" data-name="${escHtml(item.vod_name || '')}" data-token="${escHtml(item.token || '')}" onclick="openSearchResult(this)"`;
+        return `<div class="file-item" ${attrs}>
+        <div class="file-main">
+        ${pic}
+        <div class="file-info">
+        <div class="file-name">${name}</div>
+        <div class="file-time">${remark}${site ? ' · ' + site : ''}</div>
+        </div>
+        </div>
+        </div>`;
+    }).join('');
+    $('#searchResult').html(html);
+}
+
+function renderSearchHint(text, loading) {
+    $('#searchHint').text(text).toggleClass('loading', !!loading);
 }
 
 function push() {

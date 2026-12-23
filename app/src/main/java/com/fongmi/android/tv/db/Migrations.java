@@ -2,15 +2,12 @@ package com.fongmi.android.tv.db;
 
 import android.content.ContentValues;
 import android.database.Cursor;
-import android.database.sqlite.SQLiteDatabase;
 
 import androidx.annotation.NonNull;
 import androidx.room.migration.Migration;
 import androidx.sqlite.db.SupportSQLiteDatabase;
 
-import com.fongmi.android.tv.bean.Keep;
 import com.fongmi.android.tv.playback.PlaybackConfigIdentity;
-import com.fongmi.android.tv.utils.Util;
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
 
@@ -263,19 +260,14 @@ public class Migrations {
         }
     };
 
+    /**
+     * 收藏（Keep）自身持有续播进度：清空历史后收藏剧集仍能显示/恢复"看到第几集"。
+     *
+     * <p>新增列全部可空或带默认值（实体用 @ColumnInfo(defaultValue) 声明），避免 validateMigration 失败。
+     * 回填以 History 为准（它保存着最新进度），按 (cid, key) 匹配当前收藏项；
+     * 已被用户删掉历史的收藏无法从 History 回填，这部分继续由 ProgressVault 兜底恢复。
+     */
     public static final Migration MIGRATION_49_50 = new Migration(49, 50) {
-        @Override
-        public void migrate(@NonNull SupportSQLiteDatabase database) {
-            addColumnIfMissing(database, "Config", "syncIdentity",
-                    "ALTER TABLE Config ADD COLUMN `syncIdentity` TEXT DEFAULT ''");
-            addColumnIfMissing(database, "Config", "syncAddressAliasesJson",
-                    "ALTER TABLE Config ADD COLUMN `syncAddressAliasesJson` TEXT DEFAULT '[]'");
-            database.execSQL("UPDATE Config SET `syncIdentity` = lower(substr(hex(randomblob(16)),1,8) || '-' || substr(hex(randomblob(16)),1,4) || '-4' || substr(hex(randomblob(16)),1,3) || '-a' || substr(hex(randomblob(16)),1,3) || '-' || substr(hex(randomblob(16)),1,12)) WHERE `syncIdentity` IS NULL OR `syncIdentity` = ''");
-            database.execSQL("CREATE TABLE IF NOT EXISTS HistoryDeletionEvent (`id` TEXT NOT NULL, `sourceId` TEXT NOT NULL, `configType` INTEGER NOT NULL, `scope` TEXT NOT NULL, `historyKey` TEXT NOT NULL, `siteKey` TEXT NOT NULL, `vodId` TEXT NOT NULL, `deletedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))");
-        }
-    };
-
-    public static final Migration MIGRATION_50_51 = new Migration(50, 51) {
         @Override
         public void migrate(@NonNull SupportSQLiteDatabase database) {
             addColumnIfMissing(database, "Keep", "episodeRemarks",
@@ -301,42 +293,23 @@ public class Migrations {
             addColumnIfMissing(database, "Keep", "progressTime",
                     "ALTER TABLE Keep ADD COLUMN `progressTime` INTEGER NOT NULL DEFAULT 0");
 
-            // Only VOD favorites with no saved progress are eligible. Read History by its indexed key,
-            // including the legacy WebHome form, without relying on newer SQLite UPDATE FROM syntax.
-            try (Cursor keeps = database.query("SELECT `key`, cid FROM Keep WHERE type = 0 AND progressTime = 0")) {
-                while (keeps.moveToNext()) {
-                    String key = keeps.getString(0);
-                    int cid = keeps.getInt(1);
-                    backfillKeep(database, cid, key);
-                }
-            }
+            // 按 (cid, key) 从 History 回填当前收藏项的进度（History 无 type 列，只有 Keep 有）。
+            database.execSQL(
+                    "UPDATE Keep SET " +
+                            "episodeRemarks = COALESCE((SELECT h.vodRemarks FROM History h WHERE h.cid = Keep.cid AND h.`key` = Keep.`key`), ''), " +
+                            "episodeUrl = COALESCE((SELECT h.episodeUrl FROM History h WHERE h.cid = Keep.cid AND h.`key` = Keep.`key`), ''), " +
+                            "episodeNumber = COALESCE((SELECT h.tmdbEpisodeNumber FROM History h WHERE h.cid = Keep.cid AND h.`key` = Keep.`key`), 0), " +
+                            "position = COALESCE((SELECT h.position FROM History h WHERE h.cid = Keep.cid AND h.`key` = Keep.`key`), 0), " +
+                            "duration = COALESCE((SELECT h.duration FROM History h WHERE h.cid = Keep.cid AND h.`key` = Keep.`key`), 0), " +
+                            "vodFlag = COALESCE((SELECT h.vodFlag FROM History h WHERE h.cid = Keep.cid AND h.`key` = Keep.`key`), ''), " +
+                            "mediaType = COALESCE((SELECT h.mediaType FROM History h WHERE h.cid = Keep.cid AND h.`key` = Keep.`key`), ''), " +
+                            "tmdbId = COALESCE((SELECT h.tmdbId FROM History h WHERE h.cid = Keep.cid AND h.`key` = Keep.`key`), 0), " +
+                            "tmdbSeasonNumber = COALESCE((SELECT h.tmdbSeasonNumber FROM History h WHERE h.cid = Keep.cid AND h.`key` = Keep.`key`), 0), " +
+                            "tmdbEpisodeNumber = COALESCE((SELECT h.tmdbEpisodeNumber FROM History h WHERE h.cid = Keep.cid AND h.`key` = Keep.`key`), 0), " +
+                            "progressTime = COALESCE((SELECT h.createTime FROM History h WHERE h.cid = Keep.cid AND h.`key` = Keep.`key`), 0) " +
+                            "WHERE type = 0 AND EXISTS (SELECT 1 FROM History h WHERE h.cid = Keep.cid AND h.`key` = Keep.`key`)");
         }
     };
-
-    private static void backfillKeep(SupportSQLiteDatabase database, int cid, String key) {
-        String query = "SELECT vodRemarks, episodeUrl, position, duration, vodFlag, mediaType, tmdbId, " +
-                "tmdbSeasonNumber, tmdbEpisodeNumber, createTime FROM History " +
-                "WHERE cid = ? AND `key` IN (?, ?) AND (position > 0 OR tmdbEpisodeNumber > 0 " +
-                "OR episodeUrl != '' OR vodRemarks != '') ORDER BY createTime DESC, `key` = ? DESC LIMIT 1";
-        try (Cursor row = database.query(query, new Object[]{cid, key, Keep.alternateKey(cid, key), key})) {
-            if (!row.moveToFirst()) return;
-            ContentValues progress = new ContentValues();
-            String remarks = row.getString(0);
-            int episode = row.getInt(8);
-            progress.put("episodeRemarks", remarks);
-            progress.put("episodeUrl", row.getString(1));
-            progress.put("episodeNumber", episode > 0 ? episode : Math.max(0, Util.getEpisodeNumber(remarks)));
-            progress.put("position", Math.max(0L, row.getLong(2)));
-            progress.put("duration", Math.max(0L, row.getLong(3)));
-            progress.put("vodFlag", row.getString(4));
-            progress.put("mediaType", row.getString(5));
-            progress.put("tmdbId", row.getInt(6));
-            progress.put("tmdbSeasonNumber", row.getInt(7));
-            progress.put("tmdbEpisodeNumber", episode);
-            progress.put("progressTime", row.getLong(9));
-            database.update("Keep", SQLiteDatabase.CONFLICT_ABORT, progress, "cid = ? AND `key` = ?", new Object[]{cid, key});
-        }
-    }
 
     private static void addColumnIfMissing(
             SupportSQLiteDatabase database,

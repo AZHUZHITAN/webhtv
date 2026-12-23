@@ -41,7 +41,6 @@ import com.fongmi.android.tv.ui.dialog.SiteDialog;
 import com.fongmi.android.tv.utils.KeyUtil;
 import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.ResUtil;
-import com.fongmi.android.tv.utils.SearchScopePolicy;
 import com.fongmi.android.tv.utils.SearchSuggest;
 import com.fongmi.android.tv.utils.Util;
 import com.fongmi.android.tv.utils.ZhuToPin;
@@ -153,7 +152,7 @@ public class SearchActivity extends BaseActivity implements WordAdapter.OnClickL
 
     @Override
     protected void initView(Bundle savedInstanceState) {
-        mCurrentSite = SearchScopePolicy.shouldDefaultToCurrentSite(getSiteKey(), Setting.isAggregateSearch(), getHome());
+        mCurrentSite = !TextUtils.isEmpty(getSiteKey());
         CustomKeyboard.init(this, mBinding);
         setRecyclerView();
         checkKeyword();

@@ -1,6 +1,5 @@
 package com.fongmi.android.tv.api;
 
-import com.github.catvod.utils.Auth;
 import android.util.Base64;
 
 import com.fongmi.android.tv.utils.UrlUtil;
@@ -25,23 +24,12 @@ public class Decoder {
 
     public static String getJson(String url, String tag) throws Exception {
         try (Response res = OkHttp.newCall(url, tag).execute()) {
-            return text(url, res);
+            HttpUrl httpUrl = res.request().url();
+            int size = HttpUrl.parse(url).querySize();
+            if (httpUrl.querySize() == size) url = httpUrl.toString();
+            return verify(url, res.body().string());
         }
     }
-
-    public static LiveContent loadLive(String url, String tag) throws Exception {
-        try (Response response = OkHttp.newCall(url, tag).execute()) {
-            return new LiveContent(text(url, response), Auth.Context.capture(HttpUrl.parse(url), null, response));
-        }
-    }
-
-    private static String text(String url, Response response) throws Exception {
-        HttpUrl resolved = response.request().url();
-        if (resolved.querySize() == HttpUrl.get(url).querySize()) url = resolved.toString();
-        return verify(url, response.body().string());
-    }
-
-    public record LiveContent(String text, Auth.Context auth) {}
 
     private static String verify(String url, String data) throws Exception {
         if (data.isEmpty()) throw new Exception();

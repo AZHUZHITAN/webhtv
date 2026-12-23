@@ -14,6 +14,7 @@ import com.fongmi.android.tv.Updater;
 import com.fongmi.android.tv.api.config.LiveConfig;
 import com.fongmi.android.tv.api.config.VodConfig;
 import com.fongmi.android.tv.api.config.WallConfig;
+import com.fongmi.android.tv.bean.BackupScope;
 import com.fongmi.android.tv.bean.Config;
 import com.fongmi.android.tv.bean.Live;
 import com.fongmi.android.tv.bean.Site;
@@ -34,6 +35,7 @@ import com.fongmi.android.tv.ui.dialog.AppearanceDialog;
 import com.fongmi.android.tv.ui.dialog.ChoiceDialog;
 import com.fongmi.android.tv.ui.dialog.HistoryDialog;
 import com.fongmi.android.tv.ui.dialog.LiveDialog;
+import com.fongmi.android.tv.ui.dialog.BackupScopeDialog;
 import com.fongmi.android.tv.ui.dialog.RestoreDialog;
 import com.fongmi.android.tv.ui.dialog.BackupProgressDialog;
 import com.fongmi.android.tv.ui.dialog.SiteDialog;
@@ -137,7 +139,6 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
         mBinding.cache.setOnLongClickListener(this::onCacheManage);
         mBinding.backup.setOnClickListener(this::onBackup);
         mBinding.enhance.setOnClickListener(this::onEnhance);
-        mBinding.detail.setOnClickListener(this::onDetail);
         mBinding.tmdb.setOnClickListener(this::onTmdb);
         mBinding.ai.setOnClickListener(this::onAi);
         mBinding.personal.setOnClickListener(this::onPersonal);
@@ -267,10 +268,6 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
         getRoot().change(3);
     }
 
-    private void onDetail(View view) {
-        getRoot().change(10);
-    }
-
     private void onTmdb(View view) {
         getRoot().change(7);
     }
@@ -373,20 +370,7 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
                 Notify.show(R.string.backup_permission_denied);
                 return;
             }
-            BackupProgressDialog progress = BackupProgressDialog.open(getParentFragmentManager(), "备份应用数据");
-            AppDatabase.backup(new Callback() {
-                @Override
-                public void success() {
-                    progress.finish();
-                    Notify.show(R.string.backup_success);
-                }
-
-                @Override
-                public void error() {
-                    progress.finish();
-                    Notify.show(R.string.backup_fail);
-                }
-            }, progress::update);
+            showBackupScope();
         });
     }
 
@@ -409,6 +393,28 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
                 }
             });
         });
+    }
+
+    /** 「备份」：选择备份范围（全局备份 / 仅备份收藏和播放记录进度）。 */
+    private void showBackupScope() {
+        BackupScopeDialog.show(requireActivity(), this::runBackup);
+    }
+
+    private void runBackup(BackupScope scope) {
+        BackupProgressDialog progress = BackupProgressDialog.open(getParentFragmentManager(), scope.isFull() ? "备份应用数据" : "备份收藏和播放进度");
+        AppDatabase.backup(new Callback() {
+            @Override
+            public void success() {
+                progress.finish();
+                Notify.show(R.string.backup_success);
+            }
+
+            @Override
+            public void error() {
+                progress.finish();
+                Notify.show(R.string.backup_fail);
+            }
+        }, progress::update, scope);
     }
 
     private void initConfig() {

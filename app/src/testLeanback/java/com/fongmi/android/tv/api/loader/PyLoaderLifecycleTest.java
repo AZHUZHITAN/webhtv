@@ -75,7 +75,7 @@ public class PyLoaderLifecycleTest {
             assertNotSame(previous, pyOwner(base));
             assertEquals("switching generations must not construct another Python bridge", 1, PythonFactory.constructions.get());
             assertSame(newSpider, find(base, "same", "fresh.py"));
-            assertTrue("old spider may already be destroyed once via cancel(true) on retire", oldSpider.destroyed.get() <= 1);
+            assertEquals(0, oldSpider.destroyed.get());
 
             release.countDown();
             assertTrue(late.get(10, TimeUnit.SECONDS) instanceof SpiderNull);
@@ -222,8 +222,7 @@ public class PyLoaderLifecycleTest {
     }
 
     private static PyLoader pyOwner(BaseLoader base) {
-        Object owners = ReflectionHelpers.getField(base, "owners");
-        return ReflectionHelpers.callInstanceMethod(owners, "py");
+        return ReflectionHelpers.getField(base, "pyLoader");
     }
 
     private static Spider find(BaseLoader base, String key, String api) {
@@ -286,7 +285,7 @@ public class PyLoaderLifecycleTest {
         }
 
         @Implementation
-        protected com.fongmi.chaquo.Spider spider(String api, boolean trackVersion) {
+        protected com.fongmi.chaquo.Spider spider(String api) {
             return spiders.get(api);
         }
     }

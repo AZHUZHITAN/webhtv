@@ -6,7 +6,9 @@ import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
@@ -62,6 +64,9 @@ public class EpisodeListDialog extends BaseAlertDialog implements FlagAdapter.On
     private List<EpisodeSeasonSegments.Segment> seasonSegments = List.of();
     private int selectedSeason = Integer.MIN_VALUE;
     private int selectedSegment;
+    private int loadedEpisodeEnd;
+    private boolean segmentAppendGuard;
+    private boolean forceFirstSegment;
 
     public EpisodeListDialog() {
         segmentStarts = new ArrayList<>();
@@ -99,6 +104,12 @@ public class EpisodeListDialog extends BaseAlertDialog implements FlagAdapter.On
         return this;
     }
 
+    /** 上次从全屏选集弹层按返回退出后，下次打开固定从 1-20 开始。 */
+    public EpisodeListDialog startAtFirstSegment(boolean forceFirstSegment) {
+        this.forceFirstSegment = forceFirstSegment;
+        return this;
+    }
+
     public void show(FragmentActivity activity) {
         for (Fragment fragment : activity.getSupportFragmentManager().getFragments()) if (fragment instanceof EpisodeListDialog) return;
         show(activity.getSupportFragmentManager(), null);
@@ -130,6 +141,12 @@ public class EpisodeListDialog extends BaseAlertDialog implements FlagAdapter.On
 
     private void setRecyclerView() {
         int spacing = ResUtil.dp2px(8);
+        // 全屏选集面板位置固定：屏蔽触摸/鼠标拖拽与滚轮平移，只允许遥控上下左右移动焦点并翻页。
+        // 只拦手动输入，不影响 setSelectedPosition/scrollToPosition 的焦点驱动滚动。
+        lockManualScroll(binding.flag);
+        lockManualScroll(binding.season);
+        lockManualScroll(binding.array);
+        lockManualScroll(binding.episode);
         binding.flag.setHorizontalSpacing(spacing);
         binding.flag.setRowHeight(ViewGroup.LayoutParams.WRAP_CONTENT);
         binding.flag.setAdapter(flagAdapter = new FlagAdapter(this));
@@ -165,7 +182,9 @@ public class EpisodeListDialog extends BaseAlertDialog implements FlagAdapter.On
         binding.season.setOnKeyListener((view, keyCode, event) -> onSeasonKey(event));
         binding.episode.setHorizontalSpacing(spacing);
         binding.episode.setVerticalSpacing(spacing);
-        binding.episode.setNestedScrollingEnabled(false);
+        // 面板顶部（线路/季度/分段）固定不滚动，只让集数列表自身滚动：
+        // 根布局已改为 LinearLayoutCompat，不能再关闭列表自身滚动把滚动交给父容器。
+        binding.episode.setNestedScrollingEnabled(true);
         if (tmdbCard) binding.episode.setFocusScrollStrategy(BaseGridView.FOCUS_SCROLL_ITEM);
         binding.episode.setAdapter(episodeAdapter = new EpisodeAdapter(this, getEpisodeContentWidth()));
         episodeAdapter.setUseTmdbCard(tmdbCard);
@@ -186,6 +205,54 @@ public class EpisodeListDialog extends BaseAlertDialog implements FlagAdapter.On
                 if (child != null) alignEpisodeScroll(position);
             }
         });
+    }
+
+    /**
+     * 全屏选集面板位置固定：拦手指/鼠标拖拽平移，但保留点击（点一下选中目标集、再点播放）。
+     * 只把"超过阈值的拖动"判定为拖拽并消费；DOWN 与轻微移动照常交给 RecyclerView，
+     * 点击才能落到卡片上触发选中/播放。鼠标滚轮、空中鼠标的通用运动事件仍全部拦截。
+     * 遥控按键走 dispatchKeyEvent、焦点滚动走 setSelectedPosition/scrollToPosition，均不受影响。
+     * 注意不能无条件 return true —— 那会在 RecyclerView.dispatchTouchEvent 之前消费 DOWN，
+     * 子 View 永远收不到点击，表现为"列表卡死、手指选集无反应"。
+     */
+    private void lockManualScroll(BaseGridView grid) {
+        // 用系统 touch slop（与 RecyclerView 判定滚动的阈值一致），保证拖动刚越阈值就被拦，
+        // 列表来不及平移；同时低于该阈值的手指抖动仍算点击，不误伤选集。
+        int slop = ViewConfiguration.get(requireContext()).getScaledTouchSlop();
+        grid.setOnTouchInterceptListener(new BaseGridView.OnTouchInterceptListener() {
+            private float downX;
+            private float downY;
+            private boolean dragging;
+
+            @Override
+            public boolean onInterceptTouchEvent(MotionEvent event) {
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downX = event.getX();
+                        downY = event.getY();
+                        dragging = false;
+                        return false;
+                    case MotionEvent.ACTION_MOVE:
+                        if (!dragging && Math.abs(event.getX() - downX) + Math.abs(event.getY() - downY) > slop) {
+                            dragging = true;
+                            clearPressed(grid);
+                        }
+                        return dragging;
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        boolean wasDragging = dragging;
+                        dragging = false;
+                        return wasDragging;
+                    default:
+                        return false;
+                }
+            }
+        });
+        grid.setOnMotionInterceptListener(event -> true);
+    }
+
+    private void clearPressed(BaseGridView grid) {
+        for (int i = 0; i < grid.getChildCount(); i++) grid.getChildAt(i).setPressed(false);
     }
 
     private int getPanelWidth() {
@@ -269,7 +336,8 @@ public class EpisodeListDialog extends BaseAlertDialog implements FlagAdapter.On
         episodeAdapter.setColumn(column);
         setSegments(episodes.size());
         setSegmentEpisodes(selectedSegment);
-        scrollToSelectedEpisode();
+        if (forceFirstSegment) scrollToEpisode(0, false);
+        else scrollToSelectedEpisode();
     }
 
     private List<Episode> visibleEpisodes(List<Episode> sourceEpisodes) {
@@ -315,7 +383,7 @@ public class EpisodeListDialog extends BaseAlertDialog implements FlagAdapter.On
                 items.add((offset + i + 1) + "-" + (offset + end));
             }
         }
-        selectedSegment = resolveSelectedSegment(selectedEpisode);
+        selectedSegment = forceFirstSegment ? 0 : resolveSelectedSegment(selectedEpisode);
         arrayAdapter.setSegmentSize(segment);
         arrayAdapter.addAll(items);
         binding.array.setVisibility(items.isEmpty() ? View.GONE : View.VISIBLE);
@@ -345,6 +413,7 @@ public class EpisodeListDialog extends BaseAlertDialog implements FlagAdapter.On
     }
 
     private void selectSegment(int position, boolean keepSegmentFocus) {
+        if (segmentAppendGuard) return;
         if (position < 0 || position >= segmentStarts.size() || position == selectedSegment) return;
         selectedSegment = position;
         setSegmentEpisodes(position);
@@ -354,6 +423,7 @@ public class EpisodeListDialog extends BaseAlertDialog implements FlagAdapter.On
     private void setSegmentEpisodes(int position) {
         if (segmentStarts.isEmpty()) {
             episodeAdapter.addAll(allEpisodes);
+            loadedEpisodeEnd = allEpisodes.size();
             updateEpisodeContentHeight();
             return;
         }
@@ -361,14 +431,15 @@ public class EpisodeListDialog extends BaseAlertDialog implements FlagAdapter.On
         int start = segmentStarts.get(position);
         int end = segmentEnds.get(position);
         episodeAdapter.addAll(EpisodeRangePolicy.slice(allEpisodes, new EpisodeRangePolicy.Range("", start, end, position == selectedSegment)));
+        loadedEpisodeEnd = end;
         updateEpisodeContentHeight();
     }
 
     private void updateEpisodeContentHeight() {
-        ViewGroup.LayoutParams params = binding.episode.getLayoutParams();
-        if (params == null) return;
-        params.height = getEpisodeContentHeight();
-        binding.episode.setLayoutParams(params);
+        // 面板高度由布局的 layout_weight 决定：顶部线路/季度/分段固定，集数列表占据剩余空间。
+        // 早期这里按内容行数撑高列表、再滚根容器，会把顶部行挤出屏幕；现在只刷新布局，不改高度。
+        if (binding == null) return;
+        binding.episode.requestLayout();
     }
 
     private int getEpisodeContentHeight() {
@@ -389,17 +460,15 @@ public class EpisodeListDialog extends BaseAlertDialog implements FlagAdapter.On
 
     private void alignEpisodeScroll(int position) {
         if (position == RecyclerView.NO_POSITION || episodeAdapter == null) return;
+        // 焦点行由 VerticalGridView 自身滚动定位（配合 focusScrollStrategy），
+        // 不再滚动根容器——那会把顶部的线路/季度/分段行一起推出屏幕。
+        // 这里只做兜底：目标行不在可视区时把列表滚到该行首。
         int column = Math.max(1, episodeAdapter.getColumn());
         int rowStart = Math.max(0, position - position % column);
         binding.episode.post(() -> {
             if (binding == null) return;
-            if (rowStart == 0) {
-                binding.getRoot().scrollTo(0, 0);
-                return;
-            }
-            int rowIndex = rowStart / Math.max(1, episodeAdapter.getColumn());
-            int targetY = binding.episode.getTop() + rowIndex * (getEpisodeRowHeight() + ResUtil.dp2px(8)) - ResUtil.dp2px(8);
-            binding.getRoot().scrollTo(0, Math.max(0, targetY));
+            RecyclerView.ViewHolder holder = binding.episode.findViewHolderForAdapterPosition(position);
+            if (holder == null) binding.episode.scrollToPosition(rowStart);
         });
     }
 
@@ -449,6 +518,16 @@ public class EpisodeListDialog extends BaseAlertDialog implements FlagAdapter.On
     private boolean onEpisodeKey(KeyEvent event) {
         if (!KeyUtil.isActionDown(event)) return false;
         if (KeyUtil.isDownKey(event)) return focusLowerFromEpisode();
+        if (KeyUtil.isLeftKey(event) || KeyUtil.isRightKey(event)) {
+            int position = getFocusedPosition(binding.episode);
+            if (position == RecyclerView.NO_POSITION) return false;
+            int column = Math.max(1, episodeAdapter.getColumn());
+            int target = TmdbEpisodeGridPolicy.horizontalFocusTarget(position, column, episodeAdapter.getItemCount(), KeyUtil.isRightKey(event));
+            if (target != TmdbEpisodeGridPolicy.NO_FOCUS_TARGET) return focusPosition(binding.episode, target);
+            // 行首向左 / 行尾向右才替换翻页；上下键只负责追加。
+            int absolute = absoluteEpisodePosition(position);
+            return turnEpisodePage(KeyUtil.isRightKey(event) ? 1 : -1, absolute);
+        }
         if (!KeyUtil.isUpKey(event)) return false;
         int position = getFocusedPosition(binding.episode);
         int column = Math.max(1, episodeAdapter.getColumn());
@@ -461,12 +540,66 @@ public class EpisodeListDialog extends BaseAlertDialog implements FlagAdapter.On
         int position = getFocusedPosition(binding.episode);
         int column = Math.max(1, episodeAdapter.getColumn());
         int count = episodeAdapter.getItemCount();
-        // 正下方有卡片时交给 Leanback 原生逐行移动，只兜底末行不满导致同列为空、下键卡住的情况
+        // 正下方有卡片时交给 Leanback 原生逐行移动；撞底才追加下一段。
         if (position == RecyclerView.NO_POSITION || position + column < count) return false;
         int target = TmdbEpisodeGridPolicy.verticalFocusTarget(position, column, count, true);
-        if (target == TmdbEpisodeGridPolicy.NO_FOCUS_TARGET) return false;
-        focusPosition(binding.episode, target);
-        return true;
+        if (target != TmdbEpisodeGridPolicy.NO_FOCUS_TARGET) return focusPosition(binding.episode, target);
+        return appendNextEpisodeSegment();
+    }
+
+    /** 已显示位置在整季集数里的真实下标，追加多段后左右翻页仍按它算目标段。 */
+    private int absoluteEpisodePosition(int adapterPosition) {
+        List<Episode> shown = episodeAdapter.getItems();
+        if (shown == null || adapterPosition < 0 || adapterPosition >= shown.size()) return getSelectedEpisodePosition(allEpisodes);
+        int index = allEpisodes.indexOf(shown.get(adapterPosition));
+        return index >= 0 ? index : getSelectedEpisodePosition(allEpisodes);
+    }
+
+    /** 下键撞底：追加下一段，保持已显示的旧段不动。 */
+    private boolean appendNextEpisodeSegment() {
+        if (segmentAppendGuard || segmentStarts.isEmpty() || allEpisodes.isEmpty()) return false;
+        if (loadedEpisodeEnd >= allEpisodes.size()) return false;
+        int segment = -1;
+        for (int i = 0; i < segmentStarts.size(); i++) if (segmentStarts.get(i) == loadedEpisodeEnd) { segment = i; break; }
+        if (segment < 0) return false;
+        int start = segmentStarts.get(segment);
+        int end = segmentEnds.get(segment);
+        if (start >= end) return false;
+        int focusIndex = episodeAdapter.getItemCount();
+        segmentAppendGuard = true;
+        try {
+            episodeAdapter.append(EpisodeRangePolicy.slice(allEpisodes, new EpisodeRangePolicy.Range("", start, end, false)));
+            loadedEpisodeEnd = end;
+            selectedSegment = segment;
+            arrayAdapter.setSelectedPosition(segment);
+            binding.array.setSelectedPosition(segment);
+            updateEpisodeContentHeight();
+            return focusPosition(binding.episode, focusIndex);
+        } finally {
+            binding.episode.post(() -> segmentAppendGuard = false);
+        }
+    }
+
+    /** 左右键撞行边界：替换成上/下一段，焦点接新段末集/首集。 */
+    private boolean turnEpisodePage(int direction, int absolutePosition) {
+        if (segmentAppendGuard || segmentStarts.isEmpty() || allEpisodes.isEmpty()) return false;
+        int current = 0;
+        for (int i = 0; i < segmentStarts.size(); i++) {
+            if (absolutePosition >= segmentStarts.get(i) && absolutePosition < segmentEnds.get(i)) { current = i; break; }
+        }
+        int target = current + direction;
+        if (target < 0 || target >= segmentStarts.size()) return false;
+        segmentAppendGuard = true;
+        try {
+            selectedSegment = target;
+            setSegmentEpisodes(target);
+            arrayAdapter.setSelectedPosition(target);
+            binding.array.setSelectedPosition(target);
+            int focusIndex = direction > 0 ? 0 : Math.max(0, episodeAdapter.getItemCount() - 1);
+            return focusPosition(binding.episode, focusIndex);
+        } finally {
+            binding.episode.post(() -> segmentAppendGuard = false);
+        }
     }
 
     private void focusUpperFromEpisode() {
@@ -509,6 +642,11 @@ public class EpisodeListDialog extends BaseAlertDialog implements FlagAdapter.On
         focusPosition(binding.array, position);
     }
 
+    private void focusFlagRow() {
+        int position = Math.max(0, binding.flag.getSelectedPosition());
+        focusPosition(binding.flag, position);
+    }
+
     private void focusSeason() {
         int position = Math.max(0, binding.season.getSelectedPosition());
         focusPosition(binding.season, position);
@@ -519,14 +657,36 @@ public class EpisodeListDialog extends BaseAlertDialog implements FlagAdapter.On
         return child == null ? RecyclerView.NO_POSITION : recycler.getChildAdapterPosition(child);
     }
 
-    private void focusPosition(BaseGridView grid, int position) {
-        if (grid.getAdapter() == null || grid.getAdapter().getItemCount() == 0) return;
+    private boolean focusPosition(BaseGridView grid, int position) {
+        if (grid.getAdapter() == null || grid.getAdapter().getItemCount() == 0) return false;
         int target = Math.max(0, Math.min(position, grid.getAdapter().getItemCount() - 1));
-        grid.setSelectedPosition(target, holder -> holder.itemView.requestFocus());
+        RecyclerView.ViewHolder holder = grid.findViewHolderForAdapterPosition(target);
+        if (holder != null) return holder.itemView.requestFocus();
+        // 目标在屏幕外：setSelectedPosition 的 attach 回调在部分设备上不触发，按键会被吞掉。
+        // 补一条主动滚动 + 延迟重试的路径，确保焦点一定落到目标行；重试有上限。
+        grid.setSelectedPosition(target, attached -> attached.itemView.requestFocus());
+        grid.scrollToPosition(target);
+        grid.postDelayed(() -> {
+            if (isFocusInside(grid)) return;
+            RecyclerView.ViewHolder next = grid.findViewHolderForAdapterPosition(target);
+            if (next != null) next.itemView.requestFocus();
+        }, 64);
+        return true;
     }
 
     private boolean isVisible(View view) {
         return view.getVisibility() == View.VISIBLE;
+    }
+
+    private boolean isFocusInside(View view) {
+        View focus = getDialog() == null ? null : getDialog().getCurrentFocus();
+        if (focus == null) focus = requireActivity().getCurrentFocus();
+        while (focus != null) {
+            if (focus == view) return true;
+            android.view.ViewParent parent = focus.getParent();
+            focus = parent instanceof View ? (View) parent : null;
+        }
+        return false;
     }
 
     private int getEpisodeSegmentSize(int size) {
@@ -619,6 +779,29 @@ public class EpisodeListDialog extends BaseAlertDialog implements FlagAdapter.On
     @Override
     public Dialog onCreateDialog(@Nullable android.os.Bundle savedInstanceState) {
         Dialog dialog = super.onCreateDialog(savedInstanceState);
+        // 全屏选集面板：第一次返回先把焦点送回「1-20」分页 chip，第二次才关闭弹层。
+        // 个别线路集数不足一个分段时分段行整块 GONE：此时返回键回退到面板顶端行
+        // （季 → 线路），同样先聚焦再按一次才关闭，避免遥控直接退出集数列表。
+        dialog.setOnKeyListener((d, keyCode, event) -> {
+            if (keyCode != KeyEvent.KEYCODE_BACK || event.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (binding == null) return false;
+            boolean arrayUsable = isVisible(binding.array) && arrayAdapter != null && arrayAdapter.getItemCount() > 0;
+            if (arrayUsable) {
+                if (isFocusInside(binding.array)) return false;
+                focusArray();
+                return true;
+            }
+            if (!isFocusInside(binding.episode)) return false;
+            if (isVisible(binding.season) && seasonAdapter != null && seasonAdapter.getItemCount() > 0) {
+                focusSeason();
+                return true;
+            }
+            if (isVisible(binding.flag) && flagAdapter != null && flagAdapter.getItemCount() > 0) {
+                focusFlagRow();
+                return true;
+            }
+            return false;
+        });
         Window window = dialog.getWindow();
         if (window != null) {
             window.setWindowAnimations(0);

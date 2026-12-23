@@ -47,7 +47,7 @@ public class ImageHeaderPolicy {
         return marker < 0 ? value : value.substring(0, marker);
     }
 
-    static int firstDirective(String value) {
+    private static int firstDirective(String value) {
         int marker = -1;
         marker = min(marker, value.indexOf("@Headers="));
         marker = min(marker, value.indexOf("@Cookie="));

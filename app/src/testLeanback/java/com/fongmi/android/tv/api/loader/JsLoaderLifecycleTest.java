@@ -76,7 +76,7 @@ public class JsLoaderLifecycleTest {
             }
             assertNotSame(previous, jsOwner(base));
             assertSame(newSpider, find(base, "same", "fresh.js"));
-            assertTrue("old spider may already be destroyed once via cancel(true) on retire", oldSpider.destroyed.get() <= 1);
+            assertEquals(0, oldSpider.destroyed.get());
 
             release.countDown();
             assertTrue(late.get(10, TimeUnit.SECONDS) instanceof SpiderNull);
@@ -132,8 +132,7 @@ public class JsLoaderLifecycleTest {
     }
 
     private static JsLoader jsOwner(BaseLoader base) {
-        Object owners = ReflectionHelpers.getField(base, "owners");
-        return ReflectionHelpers.callInstanceMethod(owners, "js");
+        return ReflectionHelpers.getField(base, "jsLoader");
     }
 
     private static Spider find(BaseLoader base, String key, String api) {
@@ -188,11 +187,6 @@ public class JsLoaderLifecycleTest {
     @Implements(com.fongmi.quickjs.crawler.Loader.class)
     public static class JavaScriptFactory {
         static final Map<String, FakeSpider> spiders = new ConcurrentHashMap<>();
-
-        @Implementation
-        protected com.fongmi.quickjs.crawler.Spider spider(String api, DexClassLoader dex, com.fongmi.quickjs.utils.Module module) {
-            return spider(api, dex);
-        }
 
         @Implementation
         protected com.fongmi.quickjs.crawler.Spider spider(String api, DexClassLoader dex) {

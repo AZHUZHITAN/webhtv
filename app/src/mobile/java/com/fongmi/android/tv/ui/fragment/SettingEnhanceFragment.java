@@ -43,10 +43,9 @@ import com.fongmi.android.tv.ui.dialog.CustomCspDialog;
 import com.fongmi.android.tv.ui.dialog.DebugLogDialog;
 import com.fongmi.android.tv.ui.dialog.GitCloudDialog;
 import com.fongmi.android.tv.ui.dialog.LoginStateLearnDialog;
+import com.fongmi.android.tv.ui.dialog.LanPairingDialog;
 import com.fongmi.android.tv.ui.dialog.ManagePageDialog;
 import com.fongmi.android.tv.ui.dialog.OneKeySyncDialog;
-import com.fongmi.android.tv.ui.dialog.LanMeshDialog;
-import com.fongmi.android.tv.ui.dialog.WebDavSyncDialog;
 import com.fongmi.android.tv.ui.dialog.RemoteTrustDialog;
 import com.fongmi.android.tv.ui.dialog.ShellProxyDialog;
 import com.fongmi.android.tv.ui.dialog.SiteHealthDialog;
@@ -63,7 +62,7 @@ import com.google.gson.JsonObject;
 
 public class SettingEnhanceFragment extends BaseFragment {
 
-    private static final String URL_GITHUB = "https://github.com/Silent1566/webhtv";
+    private static final String URL_GITHUB = "https://github.com/AZHUZHITAN/webhtv";
     private static final String URL_CNB = "https://cnb.cool/fish2018/ext";
 
     private FragmentSettingEnhanceBinding mBinding;
@@ -136,8 +135,6 @@ public class SettingEnhanceFragment extends BaseFragment {
         }));
         mBinding.loginState.setOnClickListener(view -> LoginStateLearnDialog.show(this, this::setText));
         mBinding.oneKeySync.setOnClickListener(v -> OneKeySyncDialog.create().show(requireActivity()));
-        mBinding.webdavSync.setOnClickListener(v -> WebDavSyncDialog.create().show(requireActivity()));
-        mBinding.lanMesh.setOnClickListener(v -> LanMeshDialog.show(requireActivity(), this::setText));
         mBinding.pluginManager.setOnClickListener(view -> PluginManagerActivity.start(requireActivity()));
         // SMB 浏览是实验能力：默认关闭，长按本行切换开关，开启后点击进入浏览页。
         mBinding.smbBrowser.setOnClickListener(view -> {
@@ -152,6 +149,7 @@ public class SettingEnhanceFragment extends BaseFragment {
             setText();
             return true;
         });
+        mBinding.lanPairing.setOnClickListener(view -> LanPairingDialog.show(this, this::updateLanPairing));
     }
 
     private void reorderItems() {
@@ -163,8 +161,6 @@ public class SettingEnhanceFragment extends BaseFragment {
                 mBinding.gitCloud,
                 mBinding.remoteTrust,
                 mBinding.oneKeySync,
-                mBinding.webdavSync,
-                mBinding.lanMesh,
                 mBinding.loginState,
                 mBinding.shellProxy,
                 mBinding.shellProxyConfig,
@@ -197,7 +193,7 @@ public class SettingEnhanceFragment extends BaseFragment {
         safeSet("comicSource", mBinding.comicSourceText, () -> getSwitch(!ComicSourceConfig.get().getDisplayRules().isEmpty()));
         safeSet("audioSource", mBinding.audioSourceText, () -> getSwitch(!AudioConfig.objectFrom(Setting.getAudioConfig()).getDisplayRules().isEmpty()));
         safeSet("shortDramaSource", mBinding.shortDramaSourceText, () -> getSwitch(!ShortDramaConfig.objectFrom(Setting.getShortDramaConfig()).getDisplayRules().isEmpty()));
-        safeSet("debugLog", mBinding.debugLogText, () -> DebugLogDialog.summary(requireContext()));
+        safeSet("debugLog", mBinding.debugLogText, () -> getSwitch(Setting.isDebugLog()));
         safeSet("siteHealthSort", mBinding.siteHealthSortText, this::getSiteHealthText);
         safeSet("webHomeExtension", mBinding.webHomeExtensionText, () -> {
             WebHomeExtensionRegistry.Snapshot webHomeExtension = WebHomeExtensionRegistry.get().snapshot();
@@ -210,8 +206,8 @@ public class SettingEnhanceFragment extends BaseFragment {
         safeSet("playbackWebhook", mBinding.playbackWebhookText, () -> ViewingRecordSyncStore.summary(requireContext()));
         safeSet("managePage", mBinding.managePageText, () -> getString(R.string.manage_page_web));
         safeSet("smbBrowser", mBinding.smbBrowserText, () -> getString(Setting.isSmbBrowserEnabled() ? R.string.setting_enable : R.string.setting_disable));
+        updateLanPairing();
         safeSet("remoteTrust", mBinding.remoteTrustText, () -> RemoteStore.summary(requireContext()));
-        safeSet("lanMesh", mBinding.lanMeshText, () -> LanMeshDialog.summary(requireContext()));
         safeSet("gitCloud", mBinding.gitCloudText, () -> getString(R.string.git_cloud_account_count, GitCloudAccountStore.list().size()));
         safeSet("pluginManager", mBinding.pluginManagerText, () -> getString(R.string.plugin_manager_entry_count, PluginSourceConfig.get().entries().size()));
         setShellProxyText();
@@ -315,7 +311,10 @@ public class SettingEnhanceFragment extends BaseFragment {
     }
 
     private void setDebugLog(View view) {
-        DebugLogDialog.show(this, this::setText);
+        Setting.putDebugLog(!Setting.isDebugLog());
+        setSummary(mBinding.debugLogText, getSwitch(Setting.isDebugLog()));
+        if (!Setting.isDebugLog()) return;
+        DebugLogDialog.show(this);
     }
 
     private void setSiteName(View view) {
@@ -402,6 +401,10 @@ public class SettingEnhanceFragment extends BaseFragment {
     @Override
     public void onHiddenChanged(boolean hidden) {
         if (!hidden) setText();
+    }
+
+    private void updateLanPairing() {
+        if (mBinding != null) LanPairingDialog.updateSummary(mBinding.lanPairingText);
     }
 
     @Override

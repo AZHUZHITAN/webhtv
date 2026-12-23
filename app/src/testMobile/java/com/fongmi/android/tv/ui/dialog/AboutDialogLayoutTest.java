@@ -93,6 +93,51 @@ public class AboutDialogLayoutTest {
     }
 
     @Test
+    public void aboutDialogExposesPersistentAutoUpdateSwitchForBothVariants() throws Exception {
+        String layout = read(findMainResPath().resolve(Path.of("layout", "dialog_about.xml")));
+        String dialog = read(findMainJavaPath().resolve(Path.of("com", "fongmi", "android", "tv", "ui", "dialog", "AboutDialog.java")));
+        String setting = read(findMainJavaPath().resolve(Path.of("com", "fongmi", "android", "tv", "setting", "Setting.java")));
+        String updater = read(findMainJavaPath().resolve(Path.of("com", "fongmi", "android", "tv", "Updater.java")));
+        String en = read(findMainResPath().resolve(Path.of("values", "strings.xml")));
+        String zhCn = read(findMainResPath().resolve(Path.of("values-zh-rCN", "strings.xml")));
+        String zhTw = read(findMainResPath().resolve(Path.of("values-zh-rTW", "strings.xml")));
+
+        // 关于弹窗在 main 源集，两端共用同一份布局/逻辑，新增开关天然两端一致。
+        assertTrue("the auto-update switch must live in the shared about layout",
+                layout.contains("android:id=\"@+id/autoUpdate\""));
+        assertTrue("the switch must use the same SwitchCompat style as the GitHub proxy toggle",
+                layout.contains("<androidx.appcompat.widget.SwitchCompat")
+                        && layout.contains("app:thumbTint=\"@color/dialog_switch_thumb\"")
+                        && layout.contains("app:trackTint=\"@color/dialog_switch_track\""));
+        assertTrue("the switch must join the D-pad chain above the check-update button",
+                layout.contains("android:nextFocusDown=\"@id/checkUpdate\"")
+                        && layout.contains("android:nextFocusUp=\"@id/autoUpdate\""));
+
+        // 进入时读取已保存状态并展示，切换时写回并即时更新文案。
+        assertTrue("the dialog must restore the saved switch state on entry",
+                dialog.contains("boolean autoUpdate = Setting.getUpdate();")
+                        && dialog.contains("binding.autoUpdate.setChecked(autoUpdate);"));
+        assertTrue("the dialog must persist switch changes",
+                dialog.contains("Setting.putUpdate(isChecked);"));
+        assertTrue("the switch label must reflect the current state",
+                dialog.contains("R.string.about_auto_update_on") && dialog.contains("R.string.about_auto_update_off"));
+
+        // 默认开启，且 Updater 真正据此守卫，开关不是摆设。
+        assertTrue("auto-update must default to on",
+                setting.contains("Prefers.getBoolean(\"update\", true)"));
+        assertTrue("the updater must honor the persisted switch",
+                updater.contains("if (!Setting.getUpdate()) return;"));
+
+        for (String[] strings : new String[][]{{en, "On", "Off"}, {zhCn, "已开启", "已关闭"}, {zhTw, "已開啟", "已關閉"}}) {
+            assertTrue("on/off labels must exist in every locale",
+                    strings[0].contains("name=\"about_auto_update_on\"")
+                            && strings[0].contains("name=\"about_auto_update_off\"")
+                            && strings[0].contains(strings[1])
+                            && strings[0].contains(strings[2]));
+        }
+    }
+
+    @Test
     public void githubProxyRemoveActionUsesIconButtonOnNarrowScreens() throws Exception {
         String layout = read(findMainResPath().resolve(Path.of("layout", "adapter_github_proxy.xml")));
         String remove = layout.substring(layout.indexOf("android:id=\"@+id/remove\""));
@@ -156,6 +201,30 @@ public class AboutDialogLayoutTest {
                 source.contains("params.height = WindowManager.LayoutParams.WRAP_CONTENT;"));
     }
 
+
+    @Test
+    public void aboutDialogExposesMyBranchProjectLinkForBothVariants() throws Exception {
+        String layout = read(findMainResPath().resolve(Path.of("layout", "dialog_about.xml")));
+        String dialog = read(findMainJavaPath().resolve(Path.of("com", "fongmi", "android", "tv", "ui", "dialog", "AboutDialog.java")));
+        String en = read(findMainResPath().resolve(Path.of("values", "strings.xml")));
+        String zhCn = read(findMainResPath().resolve(Path.of("values-zh-rCN", "strings.xml")));
+        String zhTw = read(findMainResPath().resolve(Path.of("values-zh-rTW", "strings.xml")));
+
+        assertTrue("my branch button must live in the shared about layout",
+                layout.contains("android:id=\"@+id/myBranch\"")
+                        && layout.contains("android:text=\"@string/about_my_branch\""));
+        assertTrue("my branch button must join the D-pad chain",
+                layout.contains("android:nextFocusUp=\"@id/githubProxy\"")
+                        && layout.contains("android:nextFocusDown=\"@id/confirm\"")
+                        && layout.contains("android:nextFocusUp=\"@id/myBranch\""));
+        assertTrue("clicking my branch must open the fork branch URL",
+                dialog.contains("MY_BRANCH_URL = \"https://github.com/AZHUZHITAN/webhtv/tree/AZHUZHITAN-patch-1\"")
+                        && dialog.contains("binding.myBranch.setOnClickListener(v -> openMyBranch(activity));")
+                        && dialog.contains("new Intent(Intent.ACTION_VIEW, Uri.parse(MY_BRANCH_URL))"));
+        for (String strings : new String[]{en, zhCn, zhTw}) {
+            assertTrue("my branch label must exist in every locale", strings.contains("name=\"about_my_branch\""));
+        }
+    }
 
     private static String read(Path path) throws Exception {
         return new String(Files.readAllBytes(path), StandardCharsets.UTF_8);

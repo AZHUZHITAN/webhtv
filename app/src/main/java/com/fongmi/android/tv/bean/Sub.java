@@ -27,27 +27,8 @@ public class Sub {
         Sub sub = new Sub();
         sub.url = path;
         sub.name = UrlUtil.path(path);
-        sub.flag = C.SELECTION_FLAG_FORCED;
+        sub.flag = C.SELECTION_FLAG_DEFAULT;
         sub.format = PlayerHelper.getSubtitleMimeType(sub.name);
-        return sub;
-    }
-
-    public static Sub from(String name, String url) {
-        Sub sub = new Sub();
-        sub.url = url;
-        sub.name = name;
-        sub.flag = C.SELECTION_FLAG_FORCED;
-        sub.format = com.fongmi.android.tv.utils.SubtitleFile.getMimeType(name, UrlUtil.path(url));
-        return sub;
-    }
-
-    public static Sub from(String name, String url, String lang, String format) {
-        Sub sub = new Sub();
-        sub.name = name;
-        sub.url = url;
-        sub.lang = lang;
-        sub.format = format;
-        sub.flag = C.SELECTION_FLAG_FORCED;
         return sub;
     }
 
@@ -58,10 +39,6 @@ public class Sub {
         sub.lang = lang;
         sub.format = format;
         return sub;
-    }
-
-    public boolean isEmpty() {
-        return url == null || url.isEmpty();
     }
 
     public String getUrl() {

@@ -40,10 +40,6 @@ public final class MultiThreadProxy {
         return CONTROLLER.register(url, headers);
     }
 
-    public static String resolveRegisteredTargetUrl(String streamUrl) {
-        return CONTROLLER.resolveRegisteredTargetUrl(streamUrl);
-    }
-
     public static void stop() {
         CONTROLLER.close();
     }

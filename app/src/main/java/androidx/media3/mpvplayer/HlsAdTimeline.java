@@ -26,10 +26,6 @@ final class HlsAdTimeline {
         this.reason = reason;
     }
 
-    long durationMsOr(long fallbackMs) {
-        return fallbackMs > 0 ? fallbackMs : durationUs > 0 ? durationUs / 1000 : fallbackMs;
-    }
-
     static HlsAdTimeline from(String original, String filtered) {
         if (original == null || original.equals(filtered)) return NONE;
         Playlist source = parse(original);

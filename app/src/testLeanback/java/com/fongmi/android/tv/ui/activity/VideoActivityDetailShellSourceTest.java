@@ -164,4 +164,48 @@ public class VideoActivityDetailShellSourceTest {
         assertTrue("the detail column must still collapse the synopsis together with its siblings",
                 activity.substring(details, detailsEnd).contains("mBinding.tmdbOverview.setVisibility("));
     }
+
+    /**
+     * TV 详情点击搜索图标此前只从 mBinding.name 取词、在快搜弹窗起不来或关闭时把页内
+     * mBinding.quick 无条件 GONE，并且结果过滤依赖 mBinding.part.getTag()；与手机端
+     * VideoActivity.onName() 的标题兜底 + 搜索提示 + 可搜索站源全量搜索不一致，
+     * 导致电视端点搜索看起来「搜不到内容」。这里钉住双端一致的搜索链路。
+     */
+    @Test
+    public void searchIconUsesTitleFallbackAndShowsInlineResultsWhenDialogUnavailable() throws Exception {
+        Path source = Path.of("src", "leanback", "java", "com", "fongmi", "android", "tv", "ui", "activity", "VideoActivity.java");
+        if (!Files.isRegularFile(source)) source = Path.of("app").resolve(source);
+        String activity = Files.readString(source, StandardCharsets.UTF_8);
+
+        int onSearch = activity.indexOf("private void onSearch() {");
+        int onSearchEnd = activity.indexOf("private void onGlobalSearch()", onSearch);
+        assertTrue("TV VideoActivity must keep onSearch()", onSearch >= 0 && onSearchEnd > onSearch);
+        String search = activity.substring(onSearch, onSearchEnd);
+        assertTrue("the search icon must read the title text first and fall back to getName()",
+                search.contains("mBinding.name.getText().toString().trim()")
+                        && search.contains("if (TextUtils.isEmpty(keyword)) keyword = getName();"));
+        assertTrue("the search icon must show the same search notice as mobile",
+                search.contains("Notify.show(getString(R.string.detail_search, keyword));")
+                        && search.contains("initSearch(keyword, false);"));
+
+        int start = activity.indexOf("private void startSearch(String keyword) {");
+        int startEnd = activity.indexOf("private void setSearch(Result result) {", start);
+        assertTrue("startSearch must record the exact keyword for result filtering",
+                start >= 0 && startEnd > start
+                        && activity.substring(start, startEnd).contains("mQuickSearchKeyword = keyword;")
+                        && activity.substring(start, startEnd).contains("mViewModel.searchContent(sites, keyword, true);"));
+
+        int set = activity.indexOf("private void setSearch(Result result) {");
+        int setEnd = activity.indexOf("private void setSearchProgress(SearchProgress progress)", set);
+        String setBody = activity.substring(set, setEnd);
+        assertTrue("inline quick results must show when the quick-search dialog is closed or unavailable",
+                setBody.contains("mBinding.quick.setVisibility(!isInitAuto() && (quickSearchDialogClosed || mQuickSearchDialog == null) ? View.VISIBLE : View.GONE);"));
+
+        int mismatch = activity.indexOf("private boolean mismatch(Vod item) {");
+        int mismatchEnd = activity.indexOf("private void setInitAuto(", mismatch);
+        assertTrue("result filtering must use the recorded keyword instead of the part tag",
+                mismatch >= 0 && mismatchEnd > mismatch
+                        && activity.substring(mismatch, mismatchEnd).contains("mQuickSearchKeyword")
+                        && !activity.substring(mismatch, mismatchEnd).contains("mBinding.part.getTag()"));
+    }
 }

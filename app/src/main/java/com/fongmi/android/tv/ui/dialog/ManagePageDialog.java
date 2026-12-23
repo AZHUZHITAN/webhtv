@@ -24,9 +24,6 @@ import com.fongmi.android.tv.utils.QRCode;
 import com.fongmi.android.tv.utils.ResUtil;
 import com.github.catvod.crawler.SpiderDebug;
 
-import java.net.URI;
-import java.util.Locale;
-
 public final class ManagePageDialog {
 
     private ManagePageDialog() {
@@ -52,12 +49,12 @@ public final class ManagePageDialog {
         DialogManagePageBinding binding = DialogManagePageBinding.inflate(LayoutInflater.from(activity));
         binding.message.setText(activity.getString(R.string.manage_page_dialog_message, lanUrl, localUrl));
         setScrollHeight(activity, binding.contentScroll, 0.34f, 300);
+        // 二维码指向局域网地址：手机与电视同一 WiFi 时扫码即可打开管理页。
+        // 本机地址 127.0.0.1 对手机无意义，不能作为二维码内容；无可用局域网地址时隐藏整块，
+        // 不展示扫了也打不开的码（Util.getIp() 无网络时可能返回 0.0.0.0/127.0.0.1）。
         if (isLanAddress(lanUrl)) {
-            android.graphics.Bitmap qr = QRCode.getLightBitmap(lanUrl, 160, 0);
-            if (qr != null) {
-                binding.qrImage.setImageBitmap(qr);
-                binding.qrArea.setVisibility(View.VISIBLE);
-            }
+            binding.qrImage.setImageBitmap(QRCode.getLightBitmap(lanUrl, 160, 0));
+            binding.qrArea.setVisibility(View.VISIBLE);
         }
 
         Dialog dialog = LightDialog.create(activity, null, binding.getRoot(), 0.68f, 0.92f, 640);
@@ -71,23 +68,9 @@ public final class ManagePageDialog {
         binding.open.requestFocus();
     }
 
-    static boolean isLanAddress(String url) {
-        if (url == null) return false;
-        try {
-            URI uri = URI.create(url.trim());
-            String scheme = uri.getScheme();
-            if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) return false;
-            String host = uri.getHost();
-            if (host == null || host.isEmpty()) return false;
-            String lower = host.toLowerCase(Locale.US);
-            if (lower.startsWith("[") && lower.endsWith("]")) lower = lower.substring(1, lower.length() - 1);
-            if ("localhost".equals(lower) || "127.0.0.1".equals(lower) || "0.0.0.0".equals(lower) || "::1".equals(lower)) {
-                return false;
-            }
-            return !lower.startsWith("127.") && !lower.startsWith("169.254.");
-        } catch (IllegalArgumentException e) {
-            return false;
-        }
+    private static boolean isLanAddress(String url) {
+        return url != null && url.startsWith("http")
+                && !url.contains("127.0.0.1") && !url.contains("0.0.0.0");
     }
 
     private static void open(FragmentActivity activity, String url) {

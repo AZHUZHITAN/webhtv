@@ -11,11 +11,13 @@ import com.fongmi.android.tv.utils.ImgUtil;
 
 public class VodRectHolder extends BaseVodHolder {
 
+    private final VodPresenter.OnClickListener listener;
     private final AdapterVodRectBinding binding;
 
     public VodRectHolder(@NonNull AdapterVodRectBinding binding, VodPresenter.OnClickListener listener) {
-        super(binding.getRoot(), listener);
+        super(binding.getRoot());
         this.binding = binding;
+        this.listener = listener;
     }
 
     public VodRectHolder size(int[] size) {
@@ -34,13 +36,13 @@ public class VodRectHolder extends BaseVodHolder {
         binding.year.setVisibility(item.getYearVisible());
         binding.name.setVisibility(item.getNameVisible());
         binding.remark.setVisibility(item.getRemarkVisible());
-        bindClickItem(item);
+        binding.getRoot().setOnClickListener(v -> listener.onItemClick(item));
+        binding.getRoot().setOnLongClickListener(v -> listener.onLongClick(item));
         ImgUtil.load(item.getName(), item.getPic(), binding.image);
     }
 
     @Override
     public void unbind() {
-        clearClickItem();
         Glide.with(binding.image.getContext().getApplicationContext()).clear(binding.image);
     }
 }

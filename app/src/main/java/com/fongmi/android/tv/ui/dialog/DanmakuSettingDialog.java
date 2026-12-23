@@ -2,7 +2,6 @@ package com.fongmi.android.tv.ui.dialog;
 
 import android.app.Dialog;
 import android.content.DialogInterface;
-import android.content.Context;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.os.Bundle;
@@ -34,7 +33,6 @@ import com.google.android.material.bottomsheet.BottomSheetDialog;
 public final class DanmakuSettingDialog {
 
     private PlayerManager player;
-    private Runnable onManualSelection;
     private boolean restoreParent;
 
     public static DanmakuSettingDialog create() {
@@ -46,11 +44,6 @@ public final class DanmakuSettingDialog {
         return this;
     }
 
-    public DanmakuSettingDialog onManualSelection(Runnable callback) {
-        this.onManualSelection = callback;
-        return this;
-    }
-
     public DanmakuSettingDialog restoreParent(boolean restoreParent) {
         this.restoreParent = restoreParent;
         return this;
@@ -59,62 +52,23 @@ public final class DanmakuSettingDialog {
     public void show(FragmentActivity activity) {
         FragmentManager manager = activity.getSupportFragmentManager();
         for (Fragment fragment : manager.getFragments()) if (fragment instanceof BottomSheet || fragment instanceof SideSheet) return;
-        if (Util.isFullscreenLand(activity) || Util.isLeanback()) new SideSheet(player, restoreParent, onManualSelection).show(manager, null);
-        else new BottomSheet(player, restoreParent, onManualSelection).show(manager, null);
+        if (Util.isFullscreenLand(activity) || Util.isLeanback()) new SideSheet(player, restoreParent).show(manager, null);
+        else new BottomSheet(player, restoreParent).show(manager, null);
     }
 
     private static DialogDanmakuSettingBinding inflate(LayoutInflater inflater, ViewGroup container) {
         return DialogDanmakuSettingBinding.inflate(inflater, container, false);
     }
 
-    private static Bundle ownerArguments(PlayerManager player, boolean restoreParent) {
-        Bundle state = new Bundle();
-        state.putBoolean("restore_parent", restoreParent);
-        if (player != null && !player.isReleased()) {
-            state.putString("trace", player.getPlaybackTraceId());
-            state.putString("key", player.getKey());
-            state.putString("url", player.getUrl());
-        }
-        return state;
-    }
-
-    private static PlayerManager currentOwner(Fragment fragment, PlayerManager existing) {
-        if (!(fragment.getActivity() instanceof DanmakuDialog.Host host)) return existing;
-        PlayerManager candidate = host.currentDanmakuPlayer();
-        Bundle args = fragment.getArguments();
-        if (candidate == null || candidate.isReleased()) return null;
-        if (args == null || !args.containsKey("trace")) return candidate;
-        return java.util.Objects.equals(args.getString("trace"), candidate.getPlaybackTraceId())
-                && java.util.Objects.equals(args.getString("key"), candidate.getKey())
-                && java.util.Objects.equals(args.getString("url"), candidate.getUrl()) ? candidate : null;
-    }
-
     public static final class BottomSheet extends BaseBottomSheetDialog {
 
         private DialogDanmakuSettingBinding binding;
-        private DanmakuSettingPanel panel;
-        private DanmakuFontSelector fontSelector;
-        private PlayerManager player;
-        private Runnable onManualSelection;
-        private boolean restoreParent;
+        private final PlayerManager player;
+        private final boolean restoreParent;
 
-        public BottomSheet() { this.fontSelector = createFontSelector(); }
-
-        BottomSheet(PlayerManager player, boolean restoreParent, Runnable onManualSelection) {
-            this();
-            this.onManualSelection = onManualSelection;
+        BottomSheet(PlayerManager player, boolean restoreParent) {
             this.player = player;
             this.restoreParent = restoreParent;
-            setArguments(ownerArguments(player, restoreParent));
-        }
-
-        private DanmakuFontSelector createFontSelector() { return new DanmakuFontSelector(this, key -> { if (panel != null) panel.onFontSelected(key); }); }
-
-        @Override public void onAttach(@NonNull Context context) {
-            super.onAttach(context);
-            restoreParent = getArguments() != null && getArguments().getBoolean("restore_parent");
-            player = currentOwner(this, player);
-            if (getActivity() instanceof DanmakuDialog.Host host) onManualSelection = host::invalidateAutoDanmaku;
         }
 
         @NonNull
@@ -129,10 +83,7 @@ public final class DanmakuSettingDialog {
         public void onStart() {
             super.onStart();
             configureWindow(getDialog());
-            rebindPanel();
         }
-
-        @Override public void onResume() { super.onResume(); rebindPanel(); }
 
         @Override
         protected ViewBinding getBinding(@NonNull LayoutInflater inflater, @Nullable ViewGroup container) {
@@ -141,39 +92,13 @@ public final class DanmakuSettingDialog {
 
         @Override
         protected void initView() {
-            player = currentOwner(this, player);
-            panel = new DanmakuSettingPanel(binding, player, fontSelector);
-            panel.bind();
-        }
-
-        private void rebindPanel() {
-            PlayerManager current = currentOwner(this, player);
-            if (binding == null || current == player) return;
-            releasePanel();
-            player = current;
-            panel = new DanmakuSettingPanel(binding, player, fontSelector);
-            panel.bind();
+            new DanmakuSettingPanel(binding, player).bind();
         }
 
         @Override
         public void onDismiss(@NonNull DialogInterface dialog) {
-            releasePanel();
             super.onDismiss(dialog);
-            DanmakuSettingDialog.restoreParent(this, player, restoreParent, onManualSelection);
-        }
-
-        @Override
-        public void onDestroyView() {
-            releasePanel();
-            binding = null;
-            super.onDestroyView();
-        }
-
-        private void releasePanel() {
-            if (panel != null) {
-                panel.release();
-                panel = null;
-            }
+            DanmakuSettingDialog.restoreParent(this, player, restoreParent);
         }
 
         @Override
@@ -228,29 +153,12 @@ public final class DanmakuSettingDialog {
     public static final class SideSheet extends AppCompatDialogFragment {
 
         private DialogDanmakuSettingBinding binding;
-        private DanmakuSettingPanel panel;
-        private DanmakuFontSelector fontSelector;
-        private PlayerManager player;
-        private Runnable onManualSelection;
-        private boolean restoreParent;
+        private final PlayerManager player;
+        private final boolean restoreParent;
 
-        public SideSheet() { this.fontSelector = createFontSelector(); }
-
-        SideSheet(PlayerManager player, boolean restoreParent, Runnable onManualSelection) {
-            this();
-            this.onManualSelection = onManualSelection;
+        SideSheet(PlayerManager player, boolean restoreParent) {
             this.player = player;
             this.restoreParent = restoreParent;
-            setArguments(ownerArguments(player, restoreParent));
-        }
-
-        private DanmakuFontSelector createFontSelector() { return new DanmakuFontSelector(this, key -> { if (panel != null) panel.onFontSelected(key); }); }
-
-        @Override public void onAttach(@NonNull Context context) {
-            super.onAttach(context);
-            restoreParent = getArguments() != null && getArguments().getBoolean("restore_parent");
-            player = currentOwner(this, player);
-            if (getActivity() instanceof DanmakuDialog.Host host) onManualSelection = host::invalidateAutoDanmaku;
         }
 
         @NonNull
@@ -266,10 +174,7 @@ public final class DanmakuSettingDialog {
         public void onStart() {
             super.onStart();
             configureWindow(getDialog());
-            rebindPanel();
         }
-
-        @Override public void onResume() { super.onResume(); rebindPanel(); }
 
         @Nullable
         @Override
@@ -288,39 +193,13 @@ public final class DanmakuSettingDialog {
         @Override
         public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
             super.onViewCreated(view, savedInstanceState);
-            player = currentOwner(this, player);
-            panel = new DanmakuSettingPanel(binding, player, fontSelector);
-            panel.bind();
-        }
-
-        private void rebindPanel() {
-            PlayerManager current = currentOwner(this, player);
-            if (binding == null || current == player) return;
-            releasePanel();
-            player = current;
-            panel = new DanmakuSettingPanel(binding, player, fontSelector);
-            panel.bind();
+            new DanmakuSettingPanel(binding, player).bind();
         }
 
         @Override
         public void onDismiss(@NonNull DialogInterface dialog) {
-            releasePanel();
             super.onDismiss(dialog);
-            DanmakuSettingDialog.restoreParent(this, player, restoreParent, onManualSelection);
-        }
-
-        @Override
-        public void onDestroyView() {
-            releasePanel();
-            binding = null;
-            super.onDestroyView();
-        }
-
-        private void releasePanel() {
-            if (panel != null) {
-                panel.release();
-                panel = null;
-            }
+            DanmakuSettingDialog.restoreParent(this, player, restoreParent);
         }
 
         private int getWidth() {
@@ -341,10 +220,9 @@ public final class DanmakuSettingDialog {
         }
     }
 
-    private static void restoreParent(Fragment fragment, PlayerManager player, boolean restoreParent, Runnable onManualSelection) {
+    private static void restoreParent(Fragment fragment, PlayerManager player, boolean restoreParent) {
         FragmentActivity activity = fragment.getActivity();
-        PlayerManager current = currentOwner(fragment, player);
-        if (!restoreParent || activity == null || activity.isFinishing() || current == null) return;
-        DanmakuDialog.create().onManualSelection(onManualSelection).player(current).show(activity);
+        if (!restoreParent || activity == null || activity.isFinishing()) return;
+        DanmakuDialog.create().player(player).show(activity);
     }
 }

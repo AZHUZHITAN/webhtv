@@ -574,6 +574,7 @@ if (binding == null || controls == null || player == null) return;
         if (sheet == null) return;
         sheet.setBackgroundColor(ResUtil.getColor(R.color.transparent));
         BottomSheetBehavior<FrameLayout> behavior = BottomSheetBehavior.from(sheet);
+        behavior.setFitToContents(false);
         behavior.setDraggable(false);
         setSheetHeight(sheet, behavior);
         sheet.post(() -> setSheetHeight(sheet, behavior));
@@ -581,7 +582,13 @@ if (binding == null || controls == null || player == null) return;
 
     private void setSheetHeight(FrameLayout sheet, BottomSheetBehavior<FrameLayout> behavior) {
         int height = Math.min(getPanelMaxHeight(), getContentHeight(sheet));
-        PlayerSheetLayout.expandWithinParent(sheet, behavior, height);
+        ViewGroup.LayoutParams params = sheet.getLayoutParams();
+        params.height = height;
+        sheet.setLayoutParams(params);
+        behavior.setPeekHeight(height);
+        behavior.setExpandedOffset(Math.max(0, ResUtil.getScreenHeight(requireContext()) - height));
+        behavior.setSkipCollapsed(true);
+        behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
     }
 
     private int getContentHeight(FrameLayout sheet) {

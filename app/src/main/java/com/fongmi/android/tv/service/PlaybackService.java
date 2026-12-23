@@ -13,7 +13,6 @@ import androidx.annotation.Nullable;
 import androidx.media3.common.ForwardingPlayer;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.Player;
-import androidx.media3.session.CacheBitmapLoader;
 import androidx.media3.session.CommandButton;
 import androidx.media3.session.DefaultMediaNotificationProvider;
 import androidx.media3.session.LibraryResult;
@@ -38,9 +37,7 @@ import com.fongmi.android.tv.event.ConfigEvent;
 import com.fongmi.android.tv.playback.PlaybackEventCollector;
 import com.fongmi.android.tv.player.PlaybackOwnershipKeys;
 import com.fongmi.android.tv.player.PlayerManager;
-import com.fongmi.android.tv.player.TimeshiftPlayer;
 import com.fongmi.android.tv.player.engine.PlaySpec;
-import com.fongmi.android.tv.player.media.ArtworkBitmapLoader;
 import com.fongmi.android.tv.player.lyrics.DesktopLyricsWindow;
 import com.fongmi.android.tv.player.lyrics.LyricsLine;
 import com.fongmi.android.tv.player.lyrics.LyricsResult;
@@ -67,6 +64,18 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
     private static final SessionCommand COMMAND_REPEAT = new SessionCommand(ActionEvent.REPEAT, Bundle.EMPTY);
     private static final long AUDIO_HISTORY_SYNC_INTERVAL = 5000L;
 
+    /**
+     * 播放服务实例是否存活。
+     *
+     * <p>它表达的是「服务实例」，不是「播放会话」：{@link #shutdown()} 只是请求销毁服务，
+     * 只要还有绑定方（迷你播放器、外部浏览器）实例就会继续活着，而播放会话其实已经结束。
+     *
+     * <p>旧实现把这两件事塞进同一个 static 标志——{@code shutdown()} 会顺手把它清零，于是
+     * 实例活着但标志已经是 false：第二次 {@code shutdown()} 直接命中 {@code if (!running) return}
+     * 整段跳过，播放器留在后台继续出声；{@link #isPlayerAvailable()} 也跟着判假，通知栏的
+     * 停止键与 {@code dispatchStop()} 全都变成空操作。现在标志只跟实例生命周期走，
+     * 停播一律以实例自身的播放器状态为准。
+     */
     private static volatile boolean running;
 
     private final List<PlayerCallback> playerCallbacks = new CopyOnWriteArrayList<>();
@@ -91,7 +100,6 @@ private AudioHistory.Record audioHistoryRecord;
     private PlayerManager player;
     private String navigationKey;
     private Player exoPlayer;
-    private TimeshiftPlayer timeshiftPlayer;
 
     public static boolean isRunning() {
         return running;
@@ -175,25 +183,13 @@ private AudioHistory.Record audioHistoryRecord;
     }
 
     public void replaceBinding(Runnable callback) {
-        if (onNewBinding != null && onNewBinding != callback) onNewBinding.run();
+        if (onNewBinding != null) onNewBinding.run();
         onNewBinding = callback;
     }
 
     @Nullable
     public SessionToken getSessionToken() {
         return session == null ? null : session.getToken();
-    }
-
-    public void clearBinding(Runnable callback) {
-        if (onNewBinding == callback) onNewBinding = null;
-    }
-
-    public boolean hasBindingOwner() {
-        return onNewBinding != null;
-    }
-
-    public boolean isBindingOwner(Runnable callback) {
-        return onNewBinding == callback;
     }
 
     public PlayerManager player() {
@@ -231,10 +227,7 @@ private AudioHistory.Record audioHistoryRecord;
         if (SpiderDebug.isEnabled()) SpiderDebug.log("playback-flow", "service player ready cost=%dms", System.currentTimeMillis() - start);
         exoPlayer = player.getPlayer();
         exoPlayer.addListener(listener);
-        timeshiftPlayer = new TimeshiftPlayer(wrap(exoPlayer), player.getTimeshift());
-        session = new MediaLibrarySession.Builder(this, timeshiftPlayer, this)
-                .setBitmapLoader(new CacheBitmapLoader(new ArtworkBitmapLoader(this)))
-                .build();
+        session = new MediaLibrarySession.Builder(this, wrap(exoPlayer), this).build();
         if (SpiderDebug.isEnabled()) SpiderDebug.log("playback-flow", "service session ready cost=%dms", System.currentTimeMillis() - start);
         session.setSessionActivity(buildDefaultIntent());
         EventBus.getDefault().register(this);
@@ -302,20 +295,12 @@ private AudioHistory.Record audioHistoryRecord;
     }
 
     @Override
-    public void onRebind(Intent intent) {
-        if (SpiderDebug.isEnabled()) SpiderDebug.log("playback-lifecycle", "service rebind action=%s local=%s external=%s %s", intent == null ? null : intent.getAction(), isLocalBind(intent), isExternalBind(intent), serviceState());
-        if (isExternalBind(intent)) externalBound = true;
-        super.onRebind(intent);
-    }
-
-    @Override
     public boolean onUnbind(Intent intent) {
         if (SpiderDebug.isEnabled()) SpiderDebug.log("playback-lifecycle", "service unbind action=%s local=%s external=%s before %s", intent == null ? null : intent.getAction(), isLocalBind(intent), isExternalBind(intent), serviceState());
         if (isExternalBind(intent)) releaseExternal();
         if (isLocalBind(intent)) tryShutdown();
         if (SpiderDebug.isEnabled()) SpiderDebug.log("playback-lifecycle", "service unbind after %s", serviceState());
-        boolean rebind = super.onUnbind(intent);
-        return isExternalBind(intent) || rebind;
+        return super.onUnbind(intent);
     }
 
     @Override
@@ -334,7 +319,9 @@ private AudioHistory.Record audioHistoryRecord;
     @Override
     public void onDestroy() {
         if (SpiderDebug.isEnabled()) SpiderDebug.log("playback-lifecycle", "service destroy before %s", serviceState());
-        running = false;
+        // 只有当自己仍是当前实例时才清存活标志：旧实例的 onDestroy 可能比新实例的 onCreate 更晚，
+        // 那样会把新实例的存活状态一起清掉，新实例随即失去停播能力。
+        if (Server.get().getService() == this) running = false;
         releaseOriginLease();
         syncAudioHistoryProgress(true);
         clearAudioHistoryRecord();
@@ -357,6 +344,8 @@ private AudioHistory.Record audioHistoryRecord;
     private void stopAndClear() {
         syncAudioHistoryProgress(true);
         clearAudioHistoryRecord();
+        // 引擎已经释放时不能再碰它：shutdown() 可能被重复调用，也可能落在 onDestroy 之后。
+        if (player == null || player.isReleased()) return;
         PlaybackEventCollector.get().onStop(player);
         player.stop();
         player.clearMediaItems();
@@ -370,15 +359,20 @@ private AudioHistory.Record audioHistoryRecord;
     }
 
     public void shutdown() {
-        if (!running) return;
         if (SpiderDebug.isEnabled()) SpiderDebug.log("playback-lifecycle", "service shutdown %s", serviceState());
-        running = false;
+        // 这里不再清 running，也不再提前 return：
+        // running 是「实例是否存活」的标志，而 stopSelf() 只是请求销毁，仍有绑定方时实例会继续活着。
+        // 提前 return 会让同一个实例上的第二次 shutdown 变成空操作——播放器不停，音频留在后台；
+        // 提前清标志则会让本实例彻底失去停播能力（通知栏停止键、dispatchStop 都判假）。
+        // 停播只以实例自身的播放器状态为准。
         keepAlive = false;
         releaseOriginLease();
         syncAudioHistoryProgress(true);
         clearAudioHistoryRecord();
-        player.prepareTerminalRelease();
-        stopAndClear();
+        if (player != null && !player.isReleased()) {
+            player.prepareTerminalRelease();
+            stopAndClear();
+        }
         removeForeground();
         stopSelf();
     }
@@ -648,41 +642,8 @@ private AudioHistory.Record audioHistoryRecord;
         interceptItem(items.get(idx), startPositionMs > 0 ? startPositionMs : 0);
     }
 
-    private void traceSessionSeek(long positionMs, int mediaItemIndex) {
-        if (!com.github.catvod.crawler.DebugLogStore.acceptsTag("playback-seek")) return;
-        var controller = session == null ? null : session.getControllerForCurrentRequest();
-        String source = controller == null ? "unattributed_controller"
-                : getPackageName().equals(controller.getPackageName()) ? "app_controller" : "external_controller";
-        com.github.catvod.crawler.SpiderDebug.log("playback-seek", "phase=command_dispatch source=%s targetMs=%d mediaIndex=%d",
-                source, positionMs, mediaItemIndex);
-    }
-
     private ForwardingPlayer wrap(Player base) {
         return new ForwardingPlayer(base) {
-            @Override
-            public void seekTo(long positionMs) {
-                traceSessionSeek(positionMs, androidx.media3.common.C.INDEX_UNSET);
-                super.seekTo(positionMs);
-            }
-
-            @Override
-            public void seekTo(int mediaItemIndex, long positionMs) {
-                traceSessionSeek(positionMs, mediaItemIndex);
-                super.seekTo(mediaItemIndex, positionMs);
-            }
-
-            @Override
-            public void seekToDefaultPosition() {
-                traceSessionSeek(androidx.media3.common.C.TIME_UNSET, androidx.media3.common.C.INDEX_UNSET);
-                super.seekToDefaultPosition();
-            }
-
-            @Override
-            public void seekToDefaultPosition(int mediaItemIndex) {
-                traceSessionSeek(androidx.media3.common.C.TIME_UNSET, mediaItemIndex);
-                super.seekToDefaultPosition(mediaItemIndex);
-            }
-
             @Override
             public void setMediaItem(@NonNull MediaItem item) {
                 interceptItem(item, 0);
@@ -823,24 +784,18 @@ private AudioHistory.Record audioHistoryRecord;
     }
 
     @Override
-    public void onTimeshiftChanged() {
-        if (timeshiftPlayer != null) timeshiftPlayer.refresh();
-        playerCallbacks.forEach(PlayerCallback::onTimeshiftChanged);
-    }
-
-    @Override
     public void onPlayerRebuild(Player newPlayer, boolean resetVideoSurface) {
         exoPlayer.removeListener(listener);
         exoPlayer = newPlayer;
         exoPlayer.addListener(listener);
         PlaybackEventCollector.get().setPlayer(player);
-        if (timeshiftPlayer != null) {
-            timeshiftPlayer.updatePlayer(wrap(newPlayer));
-        } else if (session != null) {
-            timeshiftPlayer = new TimeshiftPlayer(wrap(newPlayer), player.getTimeshift());
-            session.setPlayer(timeshiftPlayer);
-        }
+        if (session != null) session.setPlayer(wrap(newPlayer));
         playerCallbacks.forEach(callback -> callback.onPlayerRebuild(newPlayer, resetVideoSurface));
+    }
+
+    @Override
+    public void onManualSwitchRestored(int player) {
+        playerCallbacks.forEach(callback -> callback.onManualSwitchRestored(player));
     }
 
     private final Player.Listener listener = new Player.Listener() {
@@ -958,10 +913,10 @@ public void onIsPlayingChanged(boolean isPlaying) {
         default void onSubtitleSelected(Sub sub) {
         }
 
-        default void onTimeshiftChanged() {
+        default void onPlayerRebuild(Player player, boolean resetVideoSurface) {
         }
 
-        default void onPlayerRebuild(Player player, boolean resetVideoSurface) {
+        default void onManualSwitchRestored(int player) {
         }
     }
 

@@ -5,14 +5,9 @@ import tempfile
 import textwrap
 import sys
 from importlib.machinery import SourceFileLoader
-from importlib.util import module_from_spec, spec_from_file_location, spec_from_loader
+from importlib.util import module_from_spec, spec_from_file_location
 from itertools import count
-import ast
 import json
-import hashlib
-import sys
-import types
-import uuid
 
 
 _entry_ids = count()
@@ -101,87 +96,6 @@ def redirect(url, timeout=REDIRECT_TIMEOUT, maxHops=REDIRECT_MAX_HOPS, verify=Tr
             return rsp
         url = location
     raise ValueError(f'too many redirects (limit {maxHops})')
-
-
-def spider_with_version(cache, source, file_name=None):
-    name = file_name or os.path.basename(source)
-    path = cache + '/' + name
-    snapshot = textwrap.dedent(source).encode()
-    writeFile(path, snapshot)
-    instance, owner = spider(cache, source, name)
-    instance._webhtv_entry_owner = owner
-    return instance, hashlib.sha256(snapshot).hexdigest()
-
-def spider_entry_owner(instance):
-    return getattr(instance, '_webhtv_entry_owner', None)
-
-
-def spider_from_snapshot(cache, snapshot, file_name):
-    name = file_name.split('.')[0]
-    path = cache + '/' + file_name
-    if not isinstance(snapshot, bytes):
-        snapshot = bytes(int(value) & 255 for value in snapshot)
-    writeFile(path, snapshot)
-    code = compile(snapshot, path, "exec")
-    spec = spec_from_loader(name, SourceFileLoader(name, path))
-    module = module_from_spec(spec)
-    sys.modules[name] = module
-    try:
-        exec(code, module.__dict__)
-        instance = module.Spider()
-        instance._webhtv_entry_owner = (name, module)
-        return instance
-    except BaseException:
-        sys.modules.pop(name, None)
-        raise
-
-
-_LOCAL_BRIDGE_NAMES = {"Proxy", "getProxyUrl", "getCache", "setCache", "delCache", "removeCache"}
-_LOCAL_BRIDGE_MODULES = {"java", "com", "android", "threading", "multiprocessing", "subprocess"}
-
-
-def _preload_code(source, path):
-    tree = ast.parse(source, filename=path)
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute) and node.attr in _LOCAL_BRIDGE_NAMES:
-            return None
-        if isinstance(node, ast.Name) and node.id in _LOCAL_BRIDGE_NAMES:
-            return None
-        if isinstance(node, ast.alias) and (node.name in _LOCAL_BRIDGE_NAMES
-                                            or node.name.split('.')[0] in _LOCAL_BRIDGE_MODULES):
-            return None
-        if isinstance(node, ast.ImportFrom) and (node.module or "").split('.')[0] in _LOCAL_BRIDGE_MODULES:
-            return None
-    return compile(tree, path, "exec")
-
-
-def _no_local_bridge(*args, **kwargs):
-    raise RuntimeError("local proxy/cache unavailable while preparing another episode")
-
-
-def preload_player_content(path, site_key, extend, flag, episode, vip_flags, snapshot=None):
-    if snapshot is None:
-        with open(path, "rb") as source:
-            snapshot = source.read()
-    if not isinstance(snapshot, (str, bytes)):
-        snapshot = bytes(int(value) & 255 for value in snapshot)
-    code = _preload_code(snapshot, path)
-    if code is None:
-        return None
-    name = "_webhtv_preload_" + uuid.uuid4().hex
-    module = types.ModuleType(name)
-    module.__file__ = path
-    sys.modules[name] = module
-    try:
-        exec(code, module.__dict__)
-        instance = module.Spider()
-        instance.siteKey = site_key
-        for helper in _LOCAL_BRIDGE_NAMES - {"Proxy"}:
-            setattr(instance, helper, _no_local_bridge)
-        init(instance, extend)
-        return playerContent(instance, flag, episode, vip_flags)
-    finally:
-        sys.modules.pop(name, None)
 
 
 def download(path, api):
@@ -306,24 +220,6 @@ def playerContent(ru, flag, id, vipFlags):
     return formatJo
 
 
-def playerContentForPreload(ru, flag, id, vipFlags, bypassLocalProxyRewrite):
-    if not bypassLocalProxyRewrite:
-        return playerContent(ru, flag, id, vipFlags)
-    config = getattr(ru, "_localProxyConfig", None)
-    if not callable(getattr(ru, "_apply_local_proxy", None)) or not isinstance(config, dict) or not config:
-        raise RuntimeError("local proxy rewrite bypass unavailable")
-    missing = object()
-    previous = vars(ru).get("_apply_local_proxy", missing)
-    try:
-        ru._apply_local_proxy = lambda result, play_id: result
-        return playerContent(ru, flag, id, vipFlags)
-    finally:
-        if previous is missing:
-            del ru._apply_local_proxy
-        else:
-            ru._apply_local_proxy = previous
-
-
 def liveContent(ru, url):
     result = ru.liveContent(url)
     return result
@@ -361,46 +257,6 @@ def destroy(ru, owner=None):
     finally:
         if owner is not None:
             _unregister_entry(owner)
-
-
-def danmaku(ru, id, emitter):
-    emit_fn = getattr(emitter, "emit", None)
-    if not callable(emit_fn):
-        raise TypeError("Danmaku emitter must expose emit(json)")
-    closed = False
-
-    def emit_item(item):
-        if closed:
-            return
-        if isinstance(item, dict):
-            payload = json.dumps(item, ensure_ascii=False, allow_nan=False)
-        elif isinstance(item, str):
-            parsed = json.loads(item)
-            if not isinstance(parsed, dict):
-                raise TypeError("Danmaku callback requires a JSON object")
-            payload = json.dumps(parsed, ensure_ascii=False, allow_nan=False)
-        else:
-            raise TypeError("Danmaku callback requires a JSON object")
-        if not closed:
-            emit_fn(payload)
-
-    try:
-        stop = ru.danmaku(id, emit_item)
-    except BaseException:
-        closed = True
-        raise
-    if not callable(stop):
-        closed = True
-        raise TypeError("danmaku must return a stop function")
-
-    def close():
-        nonlocal closed
-        if closed:
-            return
-        closed = True
-        stop()
-
-    return close
 
 
 def run():

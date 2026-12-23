@@ -24,6 +24,27 @@ public final class SearchResultFilter {
         return score(normalize(keyword), normalize(title)) >= clamp(similarityPercent);
     }
 
+    /**
+     * 详情页/播放页快搜用的宽松档：标题包含关键词即命中，否则回落到相似度阈值。
+     *
+     * <p>搜索页的 {@link #matches} 在「包含」分支按覆盖率打分，短关键词命中长标题时
+     * 覆盖率很低（如「主角」→「主角别卷了我当你爹」只有 22%），会被默认 30% 阈值滤掉。
+     * 站内快搜的语义是「站源确实返回了这条结果」，包含关系本身就是强信号，
+     * 因此这里让包含直接通过，再复用同一套归一化与相似度做兜底。
+     *
+     * <p>归一化会去掉全部标点与空格、全角转半角、繁转简，所以「我以毒士为子 入残局」
+     * 与「我以毒士为子入残局」视为同一个词。
+     */
+    public static boolean matchesLoose(String keyword, String title, int similarityPercent) {
+        if (similarityPercent <= 0) return true;
+        Normalized query = normalize(keyword);
+        Normalized candidate = normalize(title);
+        if (query.compact.isEmpty() || candidate.compact.isEmpty()) return false;
+        if (candidate.compact.equals(query.compact)) return true;
+        if (canContain(query) && contains(candidate, query)) return true;
+        return score(query, candidate) >= clamp(similarityPercent);
+    }
+
     public static List<Vod> filter(List<Vod> items, String keyword, int similarityPercent) {
         if (items == null || items.isEmpty()) return new ArrayList<>();
         int threshold = clamp(similarityPercent);

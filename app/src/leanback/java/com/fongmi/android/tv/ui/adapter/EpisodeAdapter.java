@@ -17,7 +17,6 @@ import com.bumptech.glide.RequestBuilder;
 import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.bean.Episode;
 import com.fongmi.android.tv.bean.TmdbEpisode;
-import com.fongmi.android.tv.playback.vod.VodPlaybackController;
 import com.fongmi.android.tv.databinding.AdapterEpisodeBinding;
 import com.fongmi.android.tv.databinding.AdapterEpisodeCardBinding;
 import com.fongmi.android.tv.setting.Setting;
@@ -81,9 +80,27 @@ public class EpisodeAdapter extends RecyclerView.Adapter<EpisodeAdapter.ViewHold
 
     public void addAll(List<Episode> items) {
         EpisodeTitleCompact.apply(items);
+        int previous = mItems.size();
+        boolean sameSize = previous == items.size();
         mItems.clear();
         mItems.addAll(items);
-        notifyDataSetChanged();
+        // 替换式翻页每段集数相同：范围更新让 RecyclerView 复用原卡片，
+        // 避免 notifyDataSetChanged 触发全量重绑 + Glide 重新加载剧照造成遥控翻页卡顿。
+        // 视图类型（卡片/文本）由 setUseTmdbCard 单独全量刷新，这里不会混用不同类型。
+        if (sameSize && previous > 0) notifyItemRangeChanged(0, previous);
+        else notifyDataSetChanged();
+    }
+
+    /**
+     * 追加一段集数到列表末尾。用 notifyItemRangeInserted 而不是 notifyDataSetChanged，
+     * 让已聚焦/已绑定的卡片保持不变，焦点不会因为全量重绑被甩回列表顶部。
+     */
+    public void append(List<Episode> items) {
+        if (items == null || items.isEmpty()) return;
+        EpisodeTitleCompact.apply(items);
+        int start = mItems.size();
+        mItems.addAll(items);
+        notifyItemRangeInserted(start, items.size());
     }
 
     public void setUseTmdbCard(boolean useTmdbCard) {
@@ -121,7 +138,8 @@ public class EpisodeAdapter extends RecyclerView.Adapter<EpisodeAdapter.ViewHold
     }
 
     public int getPosition() {
-        return VodPlaybackController.selectedEpisodePosition(mItems);
+        for (int i = 0; i < mItems.size(); i++) if (mItems.get(i).isSelected()) return i;
+        return 0;
     }
 
     public List<Episode> getItems() {
@@ -146,8 +164,17 @@ public class EpisodeAdapter extends RecyclerView.Adapter<EpisodeAdapter.ViewHold
         return mItems.isEmpty() ? new Episode() : mItems.get(getPosition());
     }
 
-    public Episode getRelative(int offset) {
-        return VodPlaybackController.relativeEpisode(mItems, offset);
+    public Episode getNext() {
+        int current = getPosition();
+        int max = getItemCount() - 1;
+        current = ++current > max ? max : current;
+        return mItems.get(current);
+    }
+
+    public Episode getPrev() {
+        int current = getPosition();
+        current = --current < 0 ? 0 : current;
+        return mItems.get(current);
     }
 
     public void setNextFocusDown(int nextFocusDown) {
@@ -197,7 +224,6 @@ public class EpisodeAdapter extends RecyclerView.Adapter<EpisodeAdapter.ViewHold
     }
 
     public static String getTitle(Episode item) {
-        if(item!=null && item.isManualTmdbEpisode())return item.getDisplayName();
         if (item.getTmdbEpisode() != null && Setting.getTmdbEpisodeShowScrapedName()) {
             String title = EpisodeTitleFormatter.formatTmdbTitle(item.getTmdbEpisode().getNumber(), item.getTmdbEpisode().getTitle());
             if (!title.isEmpty()) return EpisodeTitleFormatter.withSourceFileSize(item.getRawDisplayName(), title, Setting.isTmdbEpisodeFileSize());
@@ -518,7 +544,6 @@ public class EpisodeAdapter extends RecyclerView.Adapter<EpisodeAdapter.ViewHold
     public static String getCardTitle(Episode item, TmdbEpisode tmdbEpisode) {
         if (item == null) return "";
         if (tmdbEpisode == null) return getTitle(item);
-        if(item.isManualTmdbEpisode())return item.getDisplayName();
         if (!Setting.getTmdbEpisodeShowScrapedName()) return item.getDisplayName();
         String title = EpisodeTitleFormatter.formatTmdbTitle(tmdbEpisode.getNumber(), tmdbEpisode.getTitle());
         if (title.isEmpty()) title = tmdbEpisode.getDisplayTitle();

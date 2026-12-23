@@ -34,10 +34,9 @@ import com.fongmi.android.tv.ui.dialog.CustomCspDialog;
 import com.fongmi.android.tv.ui.dialog.DebugLogDialog;
 import com.fongmi.android.tv.ui.dialog.GitCloudDialog;
 import com.fongmi.android.tv.ui.dialog.LoginStateLearnDialog;
+import com.fongmi.android.tv.ui.dialog.LanPairingDialog;
 import com.fongmi.android.tv.ui.dialog.ManagePageDialog;
 import com.fongmi.android.tv.ui.dialog.OneKeySyncDialog;
-import com.fongmi.android.tv.ui.dialog.LanMeshDialog;
-import com.fongmi.android.tv.ui.dialog.WebDavSyncDialog;
 import com.fongmi.android.tv.ui.dialog.RemoteTrustDialog;
 import com.fongmi.android.tv.ui.dialog.ShellProxyDialog;
 import com.fongmi.android.tv.ui.dialog.SiteHealthDialog;
@@ -53,7 +52,7 @@ import com.fongmi.android.tv.web.ext.WebHomeExtensionRegistry;
 
 public class SettingEnhanceActivity extends BaseActivity {
 
-    private static final String URL_GITHUB = "https://github.com/Silent1566/webhtv";
+    private static final String URL_GITHUB = "https://github.com/AZHUZHITAN/webhtv";
     private static final String URL_CNB = "https://cnb.cool/fish2018/ext";
 
     private ActivitySettingEnhanceBinding mBinding;
@@ -69,6 +68,11 @@ public class SettingEnhanceActivity extends BaseActivity {
     @Override
     protected ViewBinding getBinding() {
         return mBinding = ActivitySettingEnhanceBinding.inflate(getLayoutInflater());
+    }
+
+    @Override
+    protected int settingTopFocusId() {
+        return R.id.customCsp;
     }
 
     @Override
@@ -110,10 +114,9 @@ public class SettingEnhanceActivity extends BaseActivity {
         }));
         mBinding.loginState.setOnClickListener(view -> LoginStateLearnDialog.show(this, this::setText));
         mBinding.oneKeySync.setOnClickListener(v -> OneKeySyncDialog.create().show(this));
-        mBinding.webdavSync.setOnClickListener(v -> WebDavSyncDialog.create().show(this));
-        mBinding.lanMesh.setOnClickListener(v -> LanMeshDialog.show(this, this::setText));
         mBinding.pluginManager.setOnClickListener(view -> PluginManagerActivity.start(this));
         // SMB 浏览是实验能力：默认关闭，长按本行切换开关，开启后点击进入浏览页。
+        mBinding.lanPairing.setOnClickListener(view -> LanPairingDialog.show(this, this::updateLanPairing));
         mBinding.smbBrowser.setOnClickListener(view -> {
             if (!Setting.isSmbBrowserEnabled()) {
                 Notify.show(R.string.smb_browser_need_enable);
@@ -137,8 +140,6 @@ public class SettingEnhanceActivity extends BaseActivity {
                 mBinding.gitCloud,
                 mBinding.remoteTrust,
                 mBinding.oneKeySync,
-                mBinding.webdavSync,
-                mBinding.lanMesh,
                 mBinding.loginState,
                 mBinding.shellProxy,
                 mBinding.shellProxyConfig,
@@ -166,7 +167,7 @@ public class SettingEnhanceActivity extends BaseActivity {
         safeSet("siteName", mBinding.siteNameText, () -> getString(R.string.setting_site_name_summary, SiteNameStore.count()));
         safeSet("audioSource", mBinding.audioSourceText, () -> getSwitch(!AudioConfig.objectFrom(Setting.getAudioConfig()).getDisplayRules().isEmpty()));
         safeSet("shortDramaSource", mBinding.shortDramaSourceText, () -> getSwitch(!ShortDramaConfig.objectFrom(Setting.getShortDramaConfig()).getDisplayRules().isEmpty()));
-        safeSet("debugLog", mBinding.debugLogText, () -> DebugLogDialog.summary(this));
+        safeSet("debugLog", mBinding.debugLogText, () -> getSwitch(Setting.isDebugLog()));
         safeSet("siteHealthSort", mBinding.siteHealthSortText, this::getSiteHealthText);
         safeSet("webHomeExtension", mBinding.webHomeExtensionText, () -> {
             WebHomeExtensionRegistry.Snapshot webHomeExtension = WebHomeExtensionRegistry.get().snapshot();
@@ -179,9 +180,9 @@ public class SettingEnhanceActivity extends BaseActivity {
         safeSet("playbackWebhook", mBinding.playbackWebhookText, () -> ViewingRecordSyncStore.summary(this));
         safeSet("managePage", mBinding.managePageText, () -> getString(R.string.manage_page_web));
         safeSet("remoteTrust", mBinding.remoteTrustText, () -> RemoteStore.summary(this));
-        safeSet("lanMesh", mBinding.lanMeshText, () -> LanMeshDialog.summary(this));
         safeSet("gitCloud", mBinding.gitCloudText, () -> getString(R.string.git_cloud_account_count, GitCloudAccountStore.list().size()));
         safeSet("pluginManager", mBinding.pluginManagerText, () -> getString(R.string.plugin_manager_entry_count, PluginSourceConfig.get().entries().size()));
+        updateLanPairing();
         safeSet("smbBrowser", mBinding.smbBrowserText, () -> getString(Setting.isSmbBrowserEnabled() ? R.string.setting_enable : R.string.setting_disable));
         setShellProxyText();
         setCustomCspText();
@@ -289,7 +290,10 @@ public class SettingEnhanceActivity extends BaseActivity {
     }
 
     private void setDebugLog(View view) {
-        DebugLogDialog.show(this, this::setText);
+        Setting.putDebugLog(!Setting.isDebugLog());
+        setSummary(mBinding.debugLogText, getSwitch(Setting.isDebugLog()));
+        if (!Setting.isDebugLog()) return;
+        DebugLogDialog.show(this);
     }
 
     private void setSiteName(View view) {
@@ -349,6 +353,10 @@ public class SettingEnhanceActivity extends BaseActivity {
         } catch (Exception e) {
             Notify.show(R.string.manage_page_no_browser);
         }
+    }
+
+    private void updateLanPairing() {
+        LanPairingDialog.updateSummary(mBinding.lanPairingText);
     }
 
     @Override

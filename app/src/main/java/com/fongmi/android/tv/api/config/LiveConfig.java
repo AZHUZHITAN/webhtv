@@ -133,10 +133,9 @@ public class LiveConfig extends BaseConfig {
             initLive(config, new JsonObject());
             return;
         }
-        Decoder.LiveContent content = Decoder.loadLive(UrlUtil.convert(config.getUrl()), TAG);
-        String json = content.text();
+        String json = Decoder.getJson(UrlUtil.convert(config.getUrl()), TAG);
         if (Json.isObj(json)) checkJson(config, Json.parse(json).getAsJsonObject());
-        else parseText(config, content);
+        else parseText(config, json);
     }
 
     @Override
@@ -166,11 +165,10 @@ public class LiveConfig extends BaseConfig {
         load(new Callback());
     }
 
-    private void parseText(Config config, Decoder.LiveContent content) {
+    private void parseText(Config config, String text) {
         Live live = new Live(UrlUtil.getName(config.getUrl()), config.getUrl()).sync();
         lives = new ArrayList<>(List.of(live));
-        live.setAuth(content.auth());
-        LiveParser.text(live, content.text());
+        LiveParser.text(live, text);
         finishLive(config, "");
     }
 

@@ -50,13 +50,6 @@ public class TmdbEpisodeAdapter extends RecyclerView.Adapter<TmdbEpisodeAdapter.
 
     private final Listener listener;
     private final List<Episode> items = new ArrayList<>();
-    private final List<TmdbEpisode> tmdbBindings = new ArrayList<>();
-    private List<String> manualSnapshot = List.of();
-    private static List<String> manualSnapshot(List<Episode> episodes) {
-        List<String> values=new ArrayList<>();
-        for(Episode episode:episodes)values.add(episode.isManualTmdbEpisode()?episode.getDisplayName():"");
-        return values;
-    }
     private final Map<Integer, TmdbEpisode> tmdbItems = new HashMap<>();
     private final Map<Episode, Integer> episodeNumbers = new HashMap<>();
     private Episode selected;
@@ -67,7 +60,7 @@ public class TmdbEpisodeAdapter extends RecyclerView.Adapter<TmdbEpisodeAdapter.
     private boolean pageHasTmdbEpisodeData;
     private boolean showScrapedName = Setting.getTmdbEpisodeShowScrapedName();
     private boolean showFileSize = Setting.isTmdbEpisodeFileSize();
-    private int activeStrokeColor = 0xFF2CC56F;
+    private int activeStrokeColor = 0xFFFFFFFF;
     private int gridSpanCount = 2;
     private String fallbackStillUrl = "";
     private View.OnKeyListener keyListener;
@@ -94,16 +87,10 @@ public class TmdbEpisodeAdapter extends RecyclerView.Adapter<TmdbEpisodeAdapter.
         }
         items.clear();
         items.addAll(episodes);
-        manualSnapshot=manualSnapshot(episodes);
         tmdbItems.clear();
         tmdbItems.putAll(tmdbEpisodes);
         episodeNumbers.clear();
         episodeNumbers.putAll(numbers);
-        tmdbBindings.clear();
-        for (int position = 0; position < items.size(); position++) {
-            Episode episode = items.get(position);
-            tmdbBindings.add(resolveTmdbEpisode(episode, tmdbItems, episodeNumber(episode, position)));
-        }
         pageHasTmdbEpisodeData = hasPageTmdbEpisodeData();
         compactPlain = items.size() == 1 && tmdbItems.isEmpty() && TextUtils.isEmpty(items.get(0).getDesc());
         this.selected = selected;
@@ -220,10 +207,14 @@ public class TmdbEpisodeAdapter extends RecyclerView.Adapter<TmdbEpisodeAdapter.
     @Override
     public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
         Episode episode = items.get(position);
-        TmdbEpisode tmdbEpisode = resolveTmdbEpisode(episode, tmdbItems, episodeNumber(episode, position));
-        int episodeNumber = tmdbEpisode != null ? tmdbEpisode.getNumber() : episodeNumber(episode, position);
+        int episodeNumber = episodeNumber(episode, position);
+        TmdbEpisode tmdbEpisode = tmdbItems.get(episodeNumber);
+        if (!TmdbEpisodeMatcher.shouldApply(episode, tmdbEpisode, episodeNumber)) {
+            tmdbEpisode = null;
+        }
         TmdbEpisode boundTmdbEpisode = tmdbEpisode;
-        int titleNumber = tmdbEpisode != null ? tmdbEpisode.getNumber() : episode.getNumber();
+        // 匹配被拒时用文件自身集号（无有效集号则回退文件名），避免 position 回退值泄漏到标题
+        int titleNumber = tmdbEpisode != null ? episodeNumber : episode.getNumber();
         String tmdbTitle = tmdbEpisode != null ? tmdbEpisode.getTitle() : "";
         String cleanTitle = getCleanTitle(episode, titleNumber, tmdbTitle);
         String title = titleWithFileSize(episode, cleanTitle);
@@ -260,7 +251,7 @@ public class TmdbEpisodeAdapter extends RecyclerView.Adapter<TmdbEpisodeAdapter.
         } else if (mode == Mode.GRID) {
             holder.binding.index.setText(cleanTitle);
             holder.binding.index.setTextSize(14f);
-            bindFileSize(holder, nativeEnhancedFileSizeBadge(fileSize, cleanTitle), !TextUtils.isEmpty(date));
+            bindFileSize(holder, fileSize, !TextUtils.isEmpty(date));
             holder.binding.title.setVisibility(View.GONE);
             holder.binding.date.setText(date);
             holder.binding.date.setVisibility(TextUtils.isEmpty(date) ? View.GONE : View.VISIBLE);
@@ -280,7 +271,7 @@ public class TmdbEpisodeAdapter extends RecyclerView.Adapter<TmdbEpisodeAdapter.
         } else {
             holder.binding.index.setText(isPhoneWidth(holder.itemView) ? cleanTitle : title);
             holder.binding.index.setTextSize(12f);
-            if (isPhoneWidth(holder.itemView)) bindFileSize(holder, nativeEnhancedFileSizeBadge(fileSize, cleanTitle), !TextUtils.isEmpty(date));
+            if (isPhoneWidth(holder.itemView)) bindFileSize(holder, fileSize, !TextUtils.isEmpty(date));
             else holder.binding.fileSize.setVisibility(View.GONE);
             holder.binding.title.setVisibility(View.GONE);
             holder.binding.date.setText(date);
@@ -439,7 +430,9 @@ public class TmdbEpisodeAdapter extends RecyclerView.Adapter<TmdbEpisodeAdapter.
         for (int position = 0; position < items.size(); position++) {
             Episode episode = items.get(position);
             if (episode == null) continue;
-            if (resolveTmdbEpisode(episode, tmdbItems, episodeNumber(episode, position)) != null) return true;
+            int number = episodeNumber(episode, position);
+            TmdbEpisode tmdbEpisode = tmdbItems.get(number);
+            if (TmdbEpisodeMatcher.shouldApply(episode, tmdbEpisode, number)) return true;
         }
         return false;
     }
@@ -459,18 +452,7 @@ public class TmdbEpisodeAdapter extends RecyclerView.Adapter<TmdbEpisodeAdapter.
     }
 
     private boolean sameItems(List<Episode> episodes, Map<Integer, TmdbEpisode> tmdbEpisodes, Map<Episode, Integer> numbers) {
-        return manualSnapshot.equals(manualSnapshot(episodes)) && sameEpisodes(episodes) && sameTmdbEpisodes(tmdbEpisodes) && sameEpisodeNumbers(numbers) && sameTmdbBindings(episodes, tmdbEpisodes, numbers);
-    }
-
-    private boolean sameTmdbBindings(List<Episode> episodes, Map<Integer, TmdbEpisode> candidates, Map<Episode, Integer> numbers) {
-        if (tmdbBindings.size() != episodes.size()) return false;
-        for (int position = 0; position < episodes.size(); position++) {
-            Episode episode = episodes.get(position);
-            Integer number = numbers.get(episode);
-            TmdbEpisode target = resolveTmdbEpisode(episode, candidates, number == null ? position + 1 : number);
-            if (tmdbBindings.get(position) != target) return false;
-        }
-        return true;
+        return sameEpisodes(episodes) && sameTmdbEpisodes(tmdbEpisodes) && sameEpisodeNumbers(numbers);
     }
 
     private boolean updateDisplaySettings() {
@@ -498,7 +480,7 @@ public class TmdbEpisodeAdapter extends RecyclerView.Adapter<TmdbEpisodeAdapter.
         return true;
     }
 
-    private static boolean sameTmdbEpisode(TmdbEpisode a, TmdbEpisode b) {
+    private boolean sameTmdbEpisode(TmdbEpisode a, TmdbEpisode b) {
         if (a == b) return true;
         if (a == null || b == null) return false;
         return a.getNumber() == b.getNumber()
@@ -552,11 +534,13 @@ public class TmdbEpisodeAdapter extends RecyclerView.Adapter<TmdbEpisodeAdapter.
             });
             return;
         }
+        // 2026-11-25 对齐 FongMi/TV：白描边只跟随焦点；「当前集」用填充色区分，
+        // 未选中卡片不再有任何常驻描边轮廓。
         TmdbCardFocusHelper.bind(
                 holder.binding.getRoot(),
                 activated ? (light ? 0xFFE5F7EC : 0x6630A86B) : (light ? 0xEEFFFFFF : 0xCC16202A),
-                activated ? activeStrokeColor : (light ? 0x33647480 : 0x33FFFFFF),
-                activated ? 2 : 1,
+                0x00000000,
+                0,
                 focused -> {
                     setMarquee(holder, activated, focused);
                     if (focusChangeListener != null) focusChangeListener.onFocusChange(holder.binding.getRoot(), focused);
@@ -577,13 +561,14 @@ public class TmdbEpisodeAdapter extends RecyclerView.Adapter<TmdbEpisodeAdapter.
         holder.binding.getRoot().setChecked(false);
         holder.binding.getRoot().setForeground(null);
         holder.binding.getRoot().setCardBackgroundColor(0xFF141A20);
-        holder.binding.getRoot().setStrokeColor(focused ? focusStroke : activated ? activeStrokeColor : 0x00000000);
-        holder.binding.getRoot().setStrokeWidth(focused ? focusWidth : ResUtil.dp2px(activated ? ACTIVE_STROKE_DP : 0));
+        holder.binding.getRoot().setStrokeColor(focused ? focusStroke : 0x00000000);
+        holder.binding.getRoot().setStrokeWidth(focused ? focusWidth : 0);
         holder.binding.getRoot().setCardElevation(ResUtil.dp2px(focused ? FOCUS_ELEVATION_DP : 0));
         holder.binding.getRoot().setTranslationZ(ResUtil.dp2px(focused ? FOCUS_ELEVATION_DP : 0));
+        // 2026-11-25 对齐 FongMi/TV：activated（当前集）不再画常驻描边，只用填充区分。
         Drawable foreground = focused
                 ? TmdbCardFocusHelper.foregroundBorder(holder.binding.getRoot(), focusStroke, focusWidth)
-                : activated ? TmdbCardFocusHelper.foregroundBorder(holder.binding.getRoot(), activeStrokeColor, ResUtil.dp2px(ACTIVE_STROKE_DP)) : null;
+                : null;
         holder.binding.getRoot().setForeground(foreground);
         holder.binding.getRoot().animate().cancel();
         holder.binding.getRoot().setScaleX(1f);
@@ -616,7 +601,6 @@ public class TmdbEpisodeAdapter extends RecyclerView.Adapter<TmdbEpisodeAdapter.
     }
 
     public static String getCleanTitle(Episode episode, int number, String tmdbTitle) {
-        if(episode.isManualTmdbEpisode())return episode.getDisplayName();
         String label = number > 0 ? String.valueOf(number) : episode.getName();
         return formatCleanTitle(label, episode.getName(), tmdbTitle);
     }
@@ -654,19 +638,6 @@ public class TmdbEpisodeAdapter extends RecyclerView.Adapter<TmdbEpisodeAdapter.
             marginParams.topMargin = dp(holder.itemView, belowDate ? 36 : 8);
             holder.binding.fileSize.setLayoutParams(marginParams);
         }
-    }
-
-    static TmdbEpisode resolveTmdbEpisode(Episode episode, Map<Integer, TmdbEpisode> candidates, int number) {
-        if (episode == null) return null;
-        TmdbEpisode bound = episode.getTmdbEpisode();
-        if (episode.isManualTmdbEpisode()) {
-            return TmdbEpisodeMatcher.shouldApply(episode, bound) ? bound : null;
-        }
-        if (bound != null && sameTmdbEpisode(candidates.get(bound.getNumber()), bound)
-                && TmdbEpisodeMatcher.shouldApply(episode, bound, bound.getNumber())) return bound;
-        if (TmdbEpisodeMatcher.usesSemanticMatching(episode)) return null;
-        TmdbEpisode fallback = candidates.get(number);
-        return TmdbEpisodeMatcher.shouldApply(episode, fallback, number) ? fallback : null;
     }
 
     private int episodeNumber(Episode episode, int position) {

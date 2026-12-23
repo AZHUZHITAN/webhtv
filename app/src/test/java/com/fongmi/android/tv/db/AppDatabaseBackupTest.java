@@ -56,18 +56,57 @@ public class AppDatabaseBackupTest {
 
             int complete = 0;
             int partial = 0;
+            int keep = 0;
             File[] files = directory.toFile().listFiles();
             if (files != null) {
                 for (File file : files) {
                     if (!AppBackup.isBackup(file)) continue;
                     if (AppBackup.isPartialBackupName(file.getName())) partial++;
+                    else if (AppBackup.isKeepBackupName(file.getName())) keep++;
                     else complete++;
                 }
             }
             assertEquals(7, complete);
             assertEquals(1, partial);
+            assertEquals(0, keep);
             assertFalse(oldestPartial.exists());
             assertTrue(newestPartial.exists());
+        } finally {
+            File[] files = directory.toFile().listFiles();
+            if (files != null) for (File file : files) Files.deleteIfExists(file.toPath());
+            Files.deleteIfExists(directory);
+        }
+    }
+
+    @Test
+    public void cleanOldKeepsKeepBackupsInTheirOwnBucket() throws Exception {
+        Path directory = Files.createTempDirectory("webhtv-backup-keep-");
+        try {
+            for (int i = 0; i < 8; i++) {
+                File file = directory.resolve(String.format("bak-20260720-12%02d-keep.zip", i)).toFile();
+                Files.writeString(file.toPath(), "keep", StandardCharsets.UTF_8);
+                assertTrue(file.setLastModified(i + 1L));
+            }
+            File complete = directory.resolve("bak-20260720-1200.zip").toFile();
+            Files.writeString(complete.toPath(), "complete", StandardCharsets.UTF_8);
+            assertTrue(complete.setLastModified(100L));
+
+            AppDatabase.cleanOld(directory.toFile());
+
+            int completeCount = 0;
+            int keepCount = 0;
+            File[] files = directory.toFile().listFiles();
+            if (files != null) {
+                for (File file : files) {
+                    if (!AppBackup.isBackup(file)) continue;
+                    if (AppBackup.isKeepBackupName(file.getName())) keepCount++;
+                    else completeCount++;
+                }
+            }
+            // 局部备份单独计数，不会把完整备份挤出保留窗口。
+            assertEquals(5, keepCount);
+            assertEquals(1, completeCount);
+            assertTrue(complete.exists());
         } finally {
             File[] files = directory.toFile().listFiles();
             if (files != null) for (File file : files) Files.deleteIfExists(file.toPath());

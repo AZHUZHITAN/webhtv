@@ -41,7 +41,6 @@ public final class PreviousProcessCrashRecovery {
     private static final long GATE_TIMEOUT_MS = 3000;
     private static final int MAX_DETAILS_CHARS = 64 * 1024;
     private static final int TRACE_BYTES = 8 * 1024;
-    private static final int ANR_TRACE_BYTES = 256 * 1024;
 
     private static final Gate GATE = new Gate();
     private static final Gate.Liveness ACTIVITY_ALIVE = owner -> owner instanceof Activity
@@ -321,11 +320,10 @@ public final class PreviousProcessCrashRecovery {
     private static String trace(ApplicationExitInfo info) {
         try (InputStream input = info.getTraceInputStream()) {
             if (input == null) return "";
-            int limit = info.getReason() == ApplicationExitInfo.REASON_ANR ? ANR_TRACE_BYTES : TRACE_BYTES;
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             byte[] part = new byte[1024];
             int read;
-            while (bytes.size() < limit && (read = input.read(part, 0, Math.min(part.length, limit - bytes.size()))) > 0) {
+            while (bytes.size() < TRACE_BYTES && (read = input.read(part, 0, Math.min(part.length, TRACE_BYTES - bytes.size()))) > 0) {
                 bytes.write(part, 0, read);
             }
             return CrashRecoveryState.traceText(bytes.toByteArray(), info.getReason());

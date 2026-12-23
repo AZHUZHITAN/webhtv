@@ -8,7 +8,6 @@ import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
-import android.os.SystemClock;
 import android.util.Log;
 import android.view.Display;
 import android.view.SurfaceView;
@@ -38,8 +37,6 @@ import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.PlayerView;
 
 import com.fongmi.android.tv.R;
-import com.fongmi.android.tv.App;
-import com.fongmi.android.tv.ui.helper.SeekProgressState;
 import com.fongmi.android.tv.bean.History;
 import com.fongmi.android.tv.bean.Result;
 import com.fongmi.android.tv.bean.Sub;
@@ -55,6 +52,7 @@ import com.fongmi.android.tv.player.exo.ExoOutputModeManager;
 import com.fongmi.android.tv.player.exo.ExoOutputModePolicy;
 import com.fongmi.android.tv.player.exo.ExoUtil;
 import com.fongmi.android.tv.plugin.PluginHostEvents;
+import com.fongmi.android.tv.server.Server;
 import com.fongmi.android.tv.service.PlaybackService;
 import com.fongmi.android.tv.setting.PlaybackPerformanceSetting;
 import com.fongmi.android.tv.player.exo.ass.ExoAssSession;
@@ -66,7 +64,6 @@ import com.fongmi.android.tv.ui.dialog.DiscMenuDialog;
 import com.fongmi.android.tv.ui.dialog.VideoAspectModeDialog;
 import com.fongmi.android.tv.ui.novel.NovelRouter;
 import com.fongmi.android.tv.ui.custom.CustomSeekView;
-import com.fongmi.android.tv.ui.custom.LiveSubtitleOverlay;
 import com.fongmi.android.tv.utils.ResUtil;
 import com.github.catvod.crawler.SpiderDebug;
 import com.google.common.util.concurrent.ListenableFuture;
@@ -81,22 +78,12 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
     private ListenableFuture<MediaController> mControllerFuture;
     private MediaController mController;
     private PlaybackService mService;
-    private final Runnable mBindingReplaced = this::onPlaybackBindingReplaced;
-    private boolean serviceInitialized;
-    private boolean started;
     private boolean audioOnly;
     private boolean redirect;
     private boolean playbackExiting;
     private String preparedPlaybackKey;
     private String pinnedPlaybackKey;
     private boolean nativeOutputPending;
-    private boolean seamlessEpisodeTransition;
-    private final Runnable seamlessTransitionTimeout = () -> {
-        endSeamlessEpisodeTransition();
-        if (!isFinishing() && !isDestroyed() && isOwner() && isBuffering()) {
-            onStateChanged(Player.STATE_BUFFERING);
-        }
-    };
     private boolean bound;
     private boolean stop;
     private boolean lock;
@@ -111,7 +98,6 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
     private ExoOutputModeManager exoOutputModeManager;
     private ExoAssSession attachedAssSession;
     private ExoSubtitleSession attachedSubtitleSession;
-    private LiveSubtitleOverlay attachedLiveSubtitleOverlay;
     private final com.fongmi.android.tv.player.SurfaceDiagnosticCollector surfaceDiagnostics =
             new com.fongmi.android.tv.player.SurfaceDiagnosticCollector();
 
@@ -151,7 +137,7 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
         this.redirect = redirect;
         if (mService == null) return;
         if (redirect) mService.clearNavigationCallback(getNavigationCallback());
-        else if (!hasOtherBindingOwner(mService)) mService.setNavigationCallback(getNavigationCallback(), activePlaybackKey());
+        else mService.setNavigationCallback(getNavigationCallback(), activePlaybackKey());
     }
 
     protected boolean isPlaybackExiting() {
@@ -179,19 +165,35 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
      *
      * <p>所以只要服务还在，退出就必须由服务自己停播：归属方关停服务，非归属方也让服务停播并撤掉
      * 前台通知，避免退出被迟到的会话状态吞掉。控制器只保留为「服务不可用」时的兜底。
+     *
+     * <p>另外，{@code mService == null} 只说明本页还没连上（或已经解绑），不代表服务不存在：
+     * 播放服务是单实例，{@link Server} 里仍然握着它。此时不能只靠控制器兜底，必须回退到全局服务，
+     * 否则「刚进播放页就退出」「连不上服务」这两条路径会把声音留在后台。
      */
     protected void stopPlayback() {
-        if (mService == null) {
+        PlaybackService service = mService != null ? mService : Server.get().getService();
+        if (service == null) {
             if (mController != null) mController.stop();
             return;
         }
-        if (hasOtherBindingOwner(mService)) return;
-        if (isOwner()) mService.shutdown();
-        else mService.suspend();
+        if (isOwnerOf(service)) service.shutdown();
+        else service.suspend();
+    }
+
+    /**
+     * 本页是否拥有 {@code service} 上的当前会话。
+     *
+     * <p>本页已连上服务时用 {@link #isOwner()}；只能拿到全局服务时（本页还没连上），
+     * 改用同一套会话等价判定去比对本页的归属令牌与服务当前播放的 key。
+     */
+    private boolean isOwnerOf(PlaybackService service) {
+        if (mService != null) return isOwner();
+        PlayerManager manager = service.player();
+        return PlaybackOwnershipKeys.sameSession(activePlaybackKey(), manager == null ? null : manager.getKey());
     }
 
     protected void updateNavigationKey() {
-        if (mService != null && !hasOtherBindingOwner(mService)) mService.setNavigationCallback(getNavigationCallback(), activePlaybackKey());
+        if (mService != null) mService.setNavigationCallback(getNavigationCallback(), activePlaybackKey());
     }
 
     protected boolean isAudioOnly() {
@@ -263,10 +265,6 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
         pinnedPlaybackKey = null;
     }
 
-    protected final boolean hasOtherBindingOwner(PlaybackService service) {
-        return service != null && service.hasBindingOwner() && !service.isBindingOwner(mBindingReplaced);
-    }
-
     /**
      * 本次播放会话是否由本页面拥有。
      *
@@ -277,7 +275,6 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
      * 重开才恢复」正是这条路径。
      */
     protected boolean isOwner() {
-        if (hasOtherBindingOwner(mService)) return false;
         String key = activePlaybackKey();
         PlayerManager manager = player();
         return PlaybackOwnershipKeys.sameSession(key, manager == null ? null : manager.getKey());
@@ -310,22 +307,15 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
     }
 
     protected boolean isIdle() {
-        return isPlaybackState(Player.STATE_IDLE);
+        return mController.getPlaybackState() == Player.STATE_IDLE;
     }
 
     protected boolean isEnded() {
-        return isPlaybackState(Player.STATE_ENDED);
+        return mController.getPlaybackState() == Player.STATE_ENDED;
     }
 
     protected boolean isBuffering() {
-        return isPlaybackState(Player.STATE_BUFFERING);
-    }
-
-    private boolean isPlaybackState(int state) {
-        PlayerManager manager = mService == null ? null : player();
-        Player current = manager == null ? mController : manager.getPlayer();
-        if (current == null) current = mController;
-        return current != null && current.getPlaybackState() == state;
+        return mController.getPlaybackState() == Player.STATE_BUFFERING;
     }
 
     protected boolean isPaused() {
@@ -412,6 +402,10 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
     protected void onPlayerRebuilt() {
     }
 
+    /** 手动换核失败后已恢复原内核，子类可同步内核文案但不应改写用户记住的选择。 */
+    protected void onManualSwitchRestored(int player) {
+    }
+
     /**
      * 保证「当前引擎」此刻确实挂在 PlayerView 上，必要时补一次绑定。
      *
@@ -456,34 +450,6 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
      * clear it from their own state handling.
      */
     protected void onExoFirstFrame() {
-        endSeamlessEpisodeTransition();
-    }
-
-    protected boolean isSeamlessEpisodeTransition() {
-        return seamlessEpisodeTransition;
-    }
-
-    protected void beginSeamlessEpisodeTransition() {
-        if (mService == null || !player().isExo()) return;
-        PlayerView view = getExoView();
-        if (view == null) return;
-        seamlessEpisodeTransition = true;
-        view.setKeepContentOnPlayerReset(true);
-        View shutter = view.findViewById(androidx.media3.ui.R.id.exo_shutter);
-        if (shutter != null) shutter.setVisibility(View.INVISIBLE);
-        view.setShutterBackgroundColor(Color.TRANSPARENT);
-        View progress = view.getRootView().findViewById(R.id.progress);
-        if (progress != null) progress.setVisibility(View.GONE);
-        App.removeCallbacks(seamlessTransitionTimeout);
-        App.post(seamlessTransitionTimeout, 650L);
-    }
-
-    protected void endSeamlessEpisodeTransition() {
-        App.removeCallbacks(seamlessTransitionTimeout);
-        if (!seamlessEpisodeTransition) return;
-        seamlessEpisodeTransition = false;
-        PlayerView view = getExoView();
-        if (view != null) view.setKeepContentOnPlayerReset(false);
     }
 
     protected void onTracksChanged() {
@@ -531,81 +497,7 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
     protected void onFirstFrameRendered() {
     }
 
-    private final SeekProgressState seekProgress =
-            new SeekProgressState();
-    private MediaController seekProgressController;
-    private long seekProgressRequest;
-    private Runnable seekProgressShow;
-
     protected void onSeekStarted() {
-        cancelSeekProgress();
-        if (mController == null || !isOwner()) return;
-        seekProgressController = mController;
-        long request = seekProgressRequest = seekProgress.begin(SystemClock.elapsedRealtime(),
-                mController.getPlaybackState() == Player.STATE_BUFFERING);
-        MediaController controller = mController;
-        seekProgressShow = () -> {
-            if (request != seekProgressRequest || controller != mController) return;
-            if (!isOwner() || isFinishing() || isDestroyed()) {
-                cancelSeekProgress();
-                return;
-            }
-            reconcileSeekProgress();
-            if (seekProgress.shouldShow(request, SystemClock.elapsedRealtime())) {
-                onSeekProgressVisibilityChanged(true);
-            }
-        };
-        App.post(seekProgressShow,
-                SeekProgressState.SHOW_DELAY_MS);
-    }
-
-    private void onSeekDispatched() {
-        if (!seekProgress.isPending()) return;
-        if (mController == seekProgressController && mController.getPlaybackState() == Player.STATE_BUFFERING) {
-            reconcileSeekProgress();
-        } else {
-            // Same-position, unavailable or rejected seeks need not publish a BUFFERING mask.
-            cancelSeekProgress();
-            if (mController != null && mController.getPlaybackState() == Player.STATE_READY) {
-                onSeekProgressVisibilityChanged(false);
-            }
-        }
-    }
-
-    protected void onSeekProgressVisibilityChanged(boolean visible) {
-    }
-
-    protected final boolean canHideSeekProgress() {
-        return !seekProgress.isPending();
-    }
-
-    protected final boolean canShowSeekProgress() {
-        return !seekProgress.isPending()
-                || seekProgress.shouldShow(seekProgressRequest, SystemClock.elapsedRealtime());
-    }
-
-    protected final void cancelSeekProgress() {
-        seekProgress.cancel();
-        seekProgressRequest++;
-        if (seekProgressShow != null) App.removeCallbacks(seekProgressShow);
-        seekProgressShow = null;
-        seekProgressController = null;
-    }
-
-    private void reconcileSeekProgress() {
-        if (!seekProgress.isPending() || seekProgressController != mController || !isOwner()) return;
-        // Use the command controller, whose masking barrier waits for pending seek acknowledgments.
-        int state = mController.getPlaybackState();
-        if (seekProgress.update(seekProgressRequest, state == Player.STATE_BUFFERING,
-                state == Player.STATE_READY, state == Player.STATE_IDLE || state == Player.STATE_ENDED)) {
-            if (seekProgressShow != null) App.removeCallbacks(seekProgressShow);
-            onSeekProgressVisibilityChanged(false);
-        }
-    }
-
-    @Override
-    public void onMediaItemTransition(MediaItem mediaItem, int reason) {
-        cancelSeekProgress();
     }
 
     protected void showResizeModeDialog(int currentMode, IntConsumer action) {
@@ -711,31 +603,13 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
     }
 
     protected boolean seekTo(long deltaMs) {
-        if (mService == null || mController == null) return false;
         onSeekStarted();
         long targetMs = Math.max(0, player().getPosition() + deltaMs);
         long durationMs = player().getDuration();
         boolean seekToEnd = durationMs > 0 && targetMs >= durationMs;
-        if (seekToEnd && isTimeshiftActive()) {
-            mController.seekToDefaultPosition();
-        } else {
-            mController.seekTo(seekToEnd ? durationMs : targetMs);
-        }
-        onSeekDispatched();
+        mController.seekTo(seekToEnd ? durationMs : targetMs);
         if (!seekToEnd) mController.play();
         return seekToEnd;
-    }
-
-    private boolean isTimeshiftActive() {
-        return mService != null && player().getTimeshift() != null && player().getTimeshift().isActive();
-    }
-
-    private void syncSeekProgressPlayer() {
-        syncSeekProgressPlayer(mService == null ? null : player().getPlayer());
-    }
-
-    private void syncSeekProgressPlayer(Player directPlayer) {
-        getSeekView().setProgressPlayer(isTimeshiftActive() ? null : directPlayer);
     }
 
     protected void startPlayer(String key, Result result, boolean useParse, long timeout, MediaMetadata metadata) {
@@ -878,12 +752,8 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
         try {
             mController = mControllerFuture.get();
             getSeekView().setPlayer(mController);
-            getSeekView().setSeekListener(new CustomSeekView.SeekListener() {
-                @Override public void onSeekStarted() { PlaybackActivity.this.onSeekStarted(); }
-                @Override public void onSeekDispatched() { PlaybackActivity.this.onSeekDispatched(); }
-            });
+            getSeekView().setSeekListener(this::onSeekStarted);
             getSeekView().setDurationFallback(this::getDurationFallbackMs);
-            if (mService != null && isOwner()) syncSeekProgressPlayer();
             onControllerReady(mController);
             mController.addListener(this);
             reconcileControllerReadyState();
@@ -891,7 +761,6 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
             handleControllerConnectionFailure(e);
             return;
         }
-        syncPlaybackState();
         if (SpiderDebug.isEnabled()) SpiderDebug.log("playback-flow", "controller connected cost=%dms key=%s", System.currentTimeMillis() - start, getPlaybackKey());
         syncKeepScreenOn();
         if (mController != null) onControllerConnected();
@@ -901,37 +770,10 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
         return playbackExiting || isFinishing() || isDestroyed();
     }
 
-    private Player currentPlaybackPlayer() {
-        if (mService == null || !serviceInitialized || !mService.isBindingOwner(mBindingReplaced)
-                || isFinishing() || isDestroyed() || isPlaybackExiting() || isRedirect() || !isOwner()) return null;
-        PlayerManager manager = player();
-        return manager == null || manager.isReleased() ? null : manager.getPlayer();
-    }
-
-    private void syncPlaybackState() {
-        if (!started || (mControllerFuture != null && mController == null)) return;
-        Player current = currentPlaybackPlayer();
-        if (current == null || player().isEmpty()) return;
-        int state = current.getPlaybackState();
-        // Restoring an ended snapshot must not advance the episode again.
-        if (state == Player.STATE_READY || state == Player.STATE_BUFFERING) onPlaybackStateChanged(state);
-        if (current != currentPlaybackPlayer()) return;
-        onIsPlayingChanged(current.isPlaying());
-        if (current != currentPlaybackPlayer()) return;
-        restoreVideoSize(current);
-        if (current == currentPlaybackPlayer()) onTracksChanged();
-    }
-
-    private void restoreVideoSize(Player current) {
-        VideoSize size = current.getVideoSize();
-        if (size != null && size.width > 0 && size.height > 0) applyVideoSize(size);
-    }
-
     private PendingIntent buildSessionIntent() {
         Intent intent = new Intent(this, getClass()).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
         Bundle extras = getIntent().getExtras();
         if (extras != null) intent.putExtras(extras);
-        intent.removeExtra("playId");
         return PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
@@ -939,16 +781,8 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
         return mService != null && !isOwner();
     }
 
-    protected boolean closeOnNewPlaybackBinding() {
-        return isInPictureInPictureMode();
-    }
-
-    private void onPlaybackBindingReplaced() {
-        if (seekProgress.isPending()) {
-            cancelSeekProgress();
-            onSeekProgressVisibilityChanged(false);
-        }
-        if (!closeOnNewPlaybackBinding()) return;
+    private void closePiP() {
+        if (!isInPictureInPictureMode()) return;
         detach();
         finish();
     }
@@ -1008,11 +842,6 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
             attachedSubtitleSession = subtitleSession;
         }
         if (attachedSubtitleSession != null) attachedSubtitleSession.attach(getExoView());
-        if (attachedLiveSubtitleOverlay != null && attachedLiveSubtitleOverlay != player().getLiveSubtitleOverlay()) {
-            attachedLiveSubtitleOverlay.unbind(getExoView());
-        }
-        attachedLiveSubtitleOverlay = player().getLiveSubtitleOverlay();
-        attachedLiveSubtitleOverlay.bind(getExoView());
         onSurfaceAttached();
         logSurfaceState("attach done");
     }
@@ -1086,9 +915,7 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
     private static String surfaceHolderSize(View view) {
         if (!(view instanceof SurfaceView surfaceView)) return "n/a";
         android.graphics.Rect frame = surfaceView.getHolder().getSurfaceFrame();
-        android.view.Surface surface = surfaceView.getHolder().getSurface();
-        String size = frame == null ? "null" : frame.width() + "x" + frame.height();
-        return size + "/valid=" + (surface != null && surface.isValid());
+        return frame.width() + "x" + frame.height() + "/valid=" + surfaceView.getHolder().getSurface().isValid();
     }
 
     private void syncShutter() {
@@ -1136,8 +963,6 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
         attachedAssSession = null;
         if (attachedSubtitleSession != null) attachedSubtitleSession.detach();
         attachedSubtitleSession = null;
-        if (attachedLiveSubtitleOverlay != null) attachedLiveSubtitleOverlay.unbind(getExoView());
-        attachedLiveSubtitleOverlay = null;
     }
 
     private void resetVideoSurfaceForDecoderSwitch() {
@@ -1173,8 +998,12 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
     }
 
     private int getRender() {
-        if (mService != null && player().isNativePlayer()) return 0;
-        if (mService != null && player().requiresTextureRenderForLut()) return PlayerSetting.RENDER_TEXTURE;
+        if (mService != null) {
+            // SYSTEM/MPV 是内核直渲，只能 SurfaceView；IJK 画面经 SDL 输出，
+            // 受「渲染方式」控制——TV 部分设备 SurfaceView 黑屏，换 TextureView 才有画面。
+            if (player().useNativeVideoOutput()) return 0;
+            if (player().requiresTextureRenderForLut()) return PlayerSetting.RENDER_TEXTURE;
+        }
         return PlayerSetting.getRender();
     }
 
@@ -1186,8 +1015,6 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
     private void releaseService(boolean owner) {
         mService.removePlayerCallback(mPlayerCallback);
         mService.clearNavigationCallback(getNavigationCallback());
-        mService.clearBinding(mBindingReplaced);
-        if (hasOtherBindingOwner(mService)) return;
         boolean hasConsumer = mService.hasExternalClient() || mService.hasPlayerCallback();
         switch (PlaybackServiceReleasePolicy.decide(owner, mService.isKeepAlive(), hasConsumer)) {
             case RESET_SESSION -> mService.resetSessionActivity();
@@ -1197,6 +1024,10 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
             }
             case SHUTDOWN -> mService.shutdown();
             case DETACH -> {
+                // 非归属方、又没有别的消费方：会话已经没人接手。必须由服务自己停播，
+                // 否则活动一销毁播放器就留在后台继续出声，通知栏也一直显示播放中。
+                // 这里不能什么都不做——DETACH 的前提正是「没有别人会接手」。
+                mService.suspend();
             }
         }
     }
@@ -1207,7 +1038,6 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
     }
 
     private void releaseController() {
-        cancelSeekProgress();
         getSeekView().setPlayer(null);
         if (mController != null) mController.removeListener(this);
         if (mControllerFuture != null) MediaController.releaseFuture(mControllerFuture);
@@ -1218,11 +1048,7 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
     private void releaseBinding() {
         if (!bound) return;
         bound = false;
-        if (mService != null) {
-            mService.clearBinding(mBindingReplaced);
-            mService.removePlayerCallback(mPlayerCallback);
-        }
-        serviceInitialized = false;
+        if (mService != null) mService.removePlayerCallback(mPlayerCallback);
         getSeekView().setProgressPlayer(null);
         // 页面解绑后引擎可能被别的页面接管，兜底必须跟着本页面一起撤掉，
         // 否则别的播放会读到上一集的时长。
@@ -1273,19 +1099,17 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
 
         @Override
         public void onPrepare() {
-            Player current = currentPlaybackPlayer();
-            if (current == null) return;
-            if (started) restoreVideoSize(current);
-            if (current != currentPlaybackPlayer()) return;
-            MediaItem item = player().getCurrentMediaItem();
-            preparedPlaybackKey = item == null ? null : item.mediaId;
-            PlaybackActivity.this.onPrepare();
-            reconcileControllerReadyState();
+            if (isOwner()) {
+                MediaItem item = player().getCurrentMediaItem();
+                preparedPlaybackKey = item == null ? null : item.mediaId;
+                PlaybackActivity.this.onPrepare();
+                reconcileControllerReadyState();
+            }
         }
 
         @Override
         public void onTracksChanged() {
-            if (currentPlaybackPlayer() != null) PlaybackActivity.this.onTracksChanged();
+            if (isOwner()) PlaybackActivity.this.onTracksChanged();
         }
 
         @Override
@@ -1300,7 +1124,6 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
 
         @Override
         public void onError(String msg) {
-            endSeamlessEpisodeTransition();
             if (isOwner()) PlaybackActivity.this.onError(msg);
         }
 
@@ -1349,23 +1172,23 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
         }
 
         @Override
-        public void onTimeshiftChanged() {
-            if (mService != null && isOwner()) syncSeekProgressPlayer();
-        }
-
-        @Override
         public void onPlayerRebuild(Player player, boolean resetVideoSurface) {
             // 归属必须与「当前引擎是否属于本页面」一致：AUTONEXT-02 之前这里判假的原因是
             // 服务侧用 VE: 选集键起播而页面拿记录键比对（见 PlaybackOwnershipKeys）。判假时
             // 整段被跳过，新引擎永远拿不到 Surface，画面全黑而声音正常。
             if (isOwner()) {
                 nativeOutputPending = player().shouldKeepVideoShutterClosed();
-                syncSeekProgressPlayer(player);
+                getSeekView().setProgressPlayer(player);
                 if (resetVideoSurface) resetVideoSurfaceForDecoderSwitch();
                 setRender();
                 applyResizeMode(requestedAspectMode);
                 PlaybackActivity.this.onPlayerRebuilt();
             }
+        }
+
+        @Override
+        public void onManualSwitchRestored(int player) {
+            PlaybackActivity.this.onManualSwitchRestored(player);
         }
     };
 
@@ -1404,10 +1227,7 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
         // 多窗口），只有 owner 才广播会让订阅者以为"播放停了"。埋点只带宿主身份与本页拿到的
         // 布尔值，不触碰视图也不再读 controller，越权观感与早退后的既有逻辑无关。
         PluginHostEvents.playbackPlaying(this, isPlaying);
-        Player current = currentPlaybackPlayer();
-        if (current == null) return;
-        Player stateSource = mController != null ? mController : current;
-        if (stateSource.isPlaying() != isPlaying) return;
+        if (!isOwner()) return;
         syncShutter();
         if (SpiderDebug.isEnabled()) SpiderDebug.log("playback-lifecycle", "playing changed isPlaying=%s state=%d %s", isPlaying, mController == null ? -1 : mController.getPlaybackState(), lifecycleState());
         onPlayingChanged(isPlaying);
@@ -1433,24 +1253,17 @@ public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
         // Surface —— 解码器/音频正常、画面全黑，只有重开 App 才好。每次 BUFFERING/READY 都是
         // 新媒体起播的必经点，在这里补一次「当前引擎是否已挂在视图上」的校验。
         if (state == Player.STATE_BUFFERING || state == Player.STATE_READY) ensureVideoSurfaceBound("state=" + state);
-        syncKeepScreenOn();
-        Player current = currentPlaybackPlayer();
-        if (current == null || current.getPlaybackState() != state) return;
-        surfaceDiagnostics.bind(getExoView(), player().getPlaybackTraceId());
+        if (mService != null && isOwner()) surfaceDiagnostics.bind(getExoView(), player().getPlaybackTraceId());
         if (SpiderDebug.isEnabled()) SpiderDebug.log("playback-lifecycle", "state changed state=%d %s", state, lifecycleState());
+        syncKeepScreenOn();
+        if (!isOwner()) return;
         syncShutter();
-        reconcileSeekProgress();
         onStateChanged(state);
     }
 
     @Override
     public void onVideoSizeChanged(@NonNull VideoSize size) {
-        Player current = currentPlaybackPlayer();
-        if (current == null || !size.equals(current.getVideoSize())) return;
-        applyVideoSize(size);
-    }
-
-    private void applyVideoSize(VideoSize size) {
+        if (!isOwner()) return;
         syncShutter();
         logSurfaceState("onVideoSizeChanged size=" + size.width + "x" + size.height + " ratio=" + size.pixelWidthHeightRatio);
         publishRenderTarget(getExoView().getVideoSurfaceView());
@@ -1551,22 +1364,21 @@ public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
         if (isOwner()) onFirstFrameRendered();
     }
 
-    private boolean canActivate() {
-        return mService != null && started && !shouldRejectPlaybackConnection();
-    }
-
-    private void activateService() {
-        if (!canActivate()) return;
+    @Override
+    public void onServiceConnected(ComponentName name, IBinder binder) {
+        if (shouldRejectPlaybackConnection()) return;
         long start = System.currentTimeMillis();
-        if (bound) {
-            buildControllerAsync(mService.getSessionToken());
-            if (shouldRejectPlaybackConnection()) return;
-        }
-        mService.replaceBinding(mBindingReplaced);
+        PlaybackService connectedService = ((PlaybackService.LocalBinder) binder).getService();
+        if (shouldRejectPlaybackConnection()) return;
+        mService = connectedService;
+        buildControllerAsync(mService.getSessionToken());
+        if (shouldRejectPlaybackConnection()) return;
+        mService.replaceBinding(this::closePiP);
         mService.setSessionActivity(buildSessionIntent());
         mService.setPlaybackForeground(true);
-        if (!isRedirect()) mService.setNavigationCallback(getNavigationCallback(), activePlaybackKey());
-        syncSeekProgressPlayer();
+        mService.setNavigationCallback(getNavigationCallback(), activePlaybackKey());
+        mService.addPlayerCallback(mPlayerCallback);
+        getSeekView().setProgressPlayer(player().getPlayer());
         // 引擎可能还没吐出总时长，展示层要能用本页记住的这一集时长先顶上。
         player().setDurationFallback(this::getDurationFallbackMs);
         player().setLutAllowed(isLutAllowed());
@@ -1576,30 +1388,15 @@ public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
         applyExoOutputMode();
         if (SpiderDebug.isEnabled()) SpiderDebug.log("playback-flow", "service connected cost=%dms key=%s", System.currentTimeMillis() - start, getPlaybackKey());
         if (SpiderDebug.isEnabled()) SpiderDebug.log("playback-lifecycle", "service connected %s", lifecycleState());
-        if (!serviceInitialized) {
-            serviceInitialized = true;
-            // 放在收口内、onServiceConnected() 之前：此刻控制器、回调与 Surface 都已就位，
-            // 订阅者拿到事件就能安全地读播放器状态。
-            PluginHostEvents.playbackReady(this);
-            onServiceConnected();
-        }
-        syncPlaybackState();
-    }
-
-    @Override
-    public void onServiceConnected(ComponentName name, IBinder binder) {
-        if (shouldRejectPlaybackConnection()) return;
-        PlaybackService connectedService = ((PlaybackService.LocalBinder) binder).getService();
-        if (shouldRejectPlaybackConnection()) return;
-        mService = connectedService;
-        mService.addPlayerCallback(mPlayerCallback);
-        activateService();
+        // 放在收口内、onServiceConnected() 之前：此刻控制器、回调与 Surface 都已就位，
+        // 订阅者拿到事件就能安全地读播放器状态。
+        PluginHostEvents.playbackReady(this);
+        onServiceConnected();
     }
 
     @Override
     public void onServiceDisconnected(ComponentName name) {
         if (SpiderDebug.isEnabled()) SpiderDebug.log("playback-lifecycle", "service disconnected name=%s %s", name, lifecycleState());
-        serviceInitialized = false;
         releaseController();
         getSeekView().setProgressPlayer(null);
         if (player() != null) player().setDurationFallback(null);
@@ -1608,22 +1405,30 @@ public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
     }
 
     @Override
-    protected void onStart() {
-        super.onStart();
-        if (started) return;
-        started = true;
-        activateService();
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        // 外调播放器被取消、没接住 Intent 或用户直接返回时，之前为跳转设置的
+        // redirect 会让 onPause 暂停内部播放，而 Surface 又停留在摘除状态。
+        // 这里把画面和播放一起收回来，避免「切外置失败就黑屏」。
+        com.fongmi.android.tv.player.PlaybackSwitchLog.log("external", "onActivityResult req=%d result=%d redirect=%s service=%s finishing=%s",
+                requestCode, resultCode, isRedirect(), mService != null, isFinishing() || isDestroyed());
+        if (requestCode != 1001 || !isRedirect()) return;
+        setRedirect(false);
+        if (mService == null || isFinishing() || isDestroyed()) {
+            com.fongmi.android.tv.player.PlaybackSwitchLog.log("external", "restore SKIPPED reason=no-service-or-finishing");
+            return;
+        }
+        setRender();
+        com.fongmi.android.tv.player.PlaybackSwitchLog.log("external", "restore setRender done, resumeInternal=%s", resultCode != RESULT_OK && mController != null);
+        if (resultCode != RESULT_OK && mController != null) mController.play();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        if (mService != null && !mService.isBindingOwner(mBindingReplaced) && !hasOtherBindingOwner(mService)) {
-            activateService();
-        }
-        if (mService != null && isOwner()) {
+        if (mService != null) {
             mService.setPlaybackForeground(true);
-            player().setDanmakuForeground(true);
+            if (isOwner()) player().setDanmakuForeground(true);
         }
         if (SpiderDebug.isEnabled()) SpiderDebug.log("playback-lifecycle", "activity resume %s", lifecycleState());
         playbackExiting = false;
@@ -1641,21 +1446,15 @@ public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
     protected void onPause() {
         if (SpiderDebug.isEnabled()) SpiderDebug.log("playback-lifecycle", "activity pause %s", lifecycleState());
         super.onPause();
-        if (isFinishing() && mService != null && mService.isBindingOwner(mBindingReplaced)) {
-            mService.clearNavigationCallback(getNavigationCallback());
-            mService.clearBinding(mBindingReplaced);
-        }
         if (isRedirect() && mController != null) mController.pause();
         PluginHostEvents.playbackPause(this);
     }
 
     @Override
     protected void onStop() {
-        started = false;
-        cancelSeekProgress();
-        if (mService != null && isOwner()) {
+        if (mService != null) {
             mService.setPlaybackForeground(false);
-            player().setDanmakuForeground(false);
+            if (isOwner()) player().setDanmakuForeground(false);
         }
         restoreExoOutputMode();
         if (SpiderDebug.isEnabled()) SpiderDebug.log("playback-lifecycle", "activity stop backgroundOff=%s %s", PlayerSetting.isBackgroundOff(), lifecycleState());
@@ -1671,8 +1470,6 @@ public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
 
     @Override
     protected void onDestroy() {
-        cancelSeekProgress();
-        endSeamlessEpisodeTransition();
         surfaceDiagnostics.unbind();
         detachAssSurface();
         if (SpiderDebug.isEnabled()) SpiderDebug.log("playback-lifecycle", "activity destroy beforeRelease %s", lifecycleState());

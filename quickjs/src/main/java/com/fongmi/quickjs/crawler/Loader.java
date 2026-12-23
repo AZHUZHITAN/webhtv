@@ -20,8 +20,4 @@ public class Loader {
     public void clearModules() {
         modules.clear();
     }
-
-    public Spider spider(String api, DexClassLoader dex, com.fongmi.quickjs.utils.Module module) {
-        return new Spider(api, dex, module);
-    }
 }

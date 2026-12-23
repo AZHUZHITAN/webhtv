@@ -5,6 +5,7 @@ import com.fongmi.android.tv.api.config.LiveConfig;
 import com.fongmi.android.tv.api.config.VodConfig;
 import com.fongmi.android.tv.api.config.WallConfig;
 import com.fongmi.android.tv.bean.Backup;
+import com.fongmi.android.tv.bean.BackupScope;
 import com.fongmi.android.tv.event.ConfigEvent;
 import com.fongmi.android.tv.event.RefreshEvent;
 import com.fongmi.android.tv.impl.Callback;
@@ -31,6 +32,8 @@ public final class AppBackup {
 
     public static final String PREFIX = "bak-";
     public static final String SUFFIX = ".zip";
+    public static final String PARTIAL_SUFFIX = "-partial";
+    public static final String KEEP_SUFFIX = "-keep";
 
     private static final String LEGACY_PREFIX = "webhtv-backup-";
 
@@ -50,7 +53,21 @@ public final class AppBackup {
     }
 
     public static String fileName(boolean partial) {
-        return PREFIX + LocalDateTime.now().format(STAMP) + (partial ? "-partial" : "") + SUFFIX;
+        return fileName(BackupScope.FULL, partial);
+    }
+
+    /**
+     * 备份文件名。
+     *
+     * <p>全局备份沿用原命名（{@code bak-时间戳.zip}，带警告时追加 {@code -partial}）；
+     * 「仅备份收藏和播放记录进度」用 {@code -keep} 标记，方便在恢复列表里区分，
+     * 也让清理策略把两类备份分开计数。
+     */
+    public static String fileName(BackupScope scope, boolean partial) {
+        String suffix;
+        if (scope != null && !scope.isFull()) suffix = KEEP_SUFFIX;
+        else suffix = partial ? PARTIAL_SUFFIX : "";
+        return PREFIX + LocalDateTime.now().format(STAMP) + suffix + SUFFIX;
     }
 
     public static boolean isBackup(File file) {
@@ -64,7 +81,12 @@ public final class AppBackup {
     }
 
     public static boolean isPartialBackupName(String name) {
-        return isBackupZipName(name) && name.endsWith("-partial" + SUFFIX);
+        return isBackupZipName(name) && name.endsWith(PARTIAL_SUFFIX + SUFFIX);
+    }
+
+    /** 「仅备份收藏和播放记录进度」产生的备份文件名。 */
+    public static boolean isKeepBackupName(String name) {
+        return isBackupZipName(name) && name.endsWith(KEEP_SUFFIX + SUFFIX);
     }
 
     public static boolean isBackupManifestName(String name) {
@@ -75,13 +97,25 @@ public final class AppBackup {
         if (!isBackupZipName(name)) return "";
         int prefixLength = name.startsWith(PREFIX) ? PREFIX.length() : LEGACY_PREFIX.length();
         String key = name.substring(prefixLength, name.length() - SUFFIX.length());
-        return key.endsWith("-partial") ? key.substring(0, key.length() - "-partial".length()) : key;
+        if (key.endsWith(PARTIAL_SUFFIX)) key = key.substring(0, key.length() - PARTIAL_SUFFIX.length());
+        if (key.endsWith(KEEP_SUFFIX)) key = key.substring(0, key.length() - KEEP_SUFFIX.length());
+        return key;
     }
 
     public static int compareBackupNames(String left, String right) {
         int timestamp = backupSortKey(left).compareToIgnoreCase(backupSortKey(right));
         if (timestamp != 0) return timestamp;
-        return Boolean.compare(isPartialBackupName(right), isPartialBackupName(left));
+        return Integer.compare(backupRank(left), backupRank(right));
+    }
+
+    /**
+     * 同一时间戳下三种备份的先后：残缺备份 &lt; 局部备份 &lt; 完整备份。
+     * 完整备份排最后，局部备份不会被完整备份「顶掉」在列表首屏。
+     */
+    private static int backupRank(String name) {
+        if (isPartialBackupName(name)) return 0;
+        if (isKeepBackupName(name)) return 1;
+        return 2;
     }
 
     private static boolean hasBackupPrefix(String name) {
@@ -105,41 +139,60 @@ public final class AppBackup {
         return create(target, null);
     }
 
-    public static synchronized CreateResult create(File target, Progress progress) throws IOException {
+    public static CreateResult create(File target, Progress progress) throws IOException {
+        return create(target, progress, BackupScope.FULL);
+    }
+
+    /**
+     * 按备份范围生成备份包。
+     *
+     * <p>{@link BackupScope#FULL} 走原有流程：数据库 + 共享数据文件 + 登录态 + 应用文件；
+     * {@link BackupScope#KEEP_AND_PROGRESS} 只写收藏与播放进度，体积小很多，
+     * 也不会把设备相关的接口配置和登录态一起带走。
+     */
+    public static synchronized CreateResult create(File target, Progress progress, BackupScope scope) throws IOException {
+        BackupScope effective = scope == null ? BackupScope.FULL : scope;
+        boolean full = effective.isFull();
         SyncFiles.Archive shared = null;
         LoginStateSync.Archive login = null;
         try {
-            notifyProgress(progress, "整理数据库和设置", 5, 0, 0);
-            Backup backup = Backup.create();
-            if (backup.getConfig().isEmpty()) throw new IOException("没有可备份的接口配置");
-            notifyProgress(progress, "整理共享数据文件", 15, 0, 0);
+            notifyProgress(progress, full ? "整理数据库和设置" : "整理收藏和播放进度", 5, 0, 0);
+            Backup backup = Backup.create(effective);
+            if (full && backup.getConfig().isEmpty()) throw new IOException("没有可备份的接口配置");
+            if (!full && backup.getKeep().isEmpty() && backup.getHistory().isEmpty() && backup.getTmdbSeasonProgress().isEmpty()) {
+                throw new IOException("没有可备份的收藏或播放记录");
+            }
             StringBuilder warning = new StringBuilder();
             int customCspSourceFiles = 0;
             int customCspFiles = 0;
-            try {
-                customCspSourceFiles = SyncFiles.countFiles(SyncFiles.CUSTOM_CSP_PATH);
-                shared = SyncFiles.createArchive(SyncFiles.getPaths(SyncFiles.DEFAULT_PATHS));
-                customCspFiles = SyncFiles.countArchiveFiles(shared == null ? null : shared.getFile(), SyncFiles.CUSTOM_CSP_PATH);
-                if (customCspFiles < customCspSourceFiles) appendWarning(warning, "站点注入文件未完整写入备份");
-            } catch (Throwable e) {
-                if (shared != null) shared.delete();
-                shared = null;
-                appendWarning(warning, "共享数据文件未写入备份");
-                SpiderDebug.log("backup", "shared archive warning error=%s", e.getMessage());
-                SpiderDebug.log("backup", e);
-            }
-            notifyProgress(progress, "整理登录态和云盘凭据", 30, shared == null ? 0 : shared.getZipSize(), 0);
-            try {
-                login = LoginStateSync.createArchive();
-            } catch (Throwable e) {
-                login = null;
-                appendWarning(warning, "登录态和云盘凭据未写入备份");
-                SpiderDebug.log("backup", "login archive warning error=%s", e.getMessage());
+            if (full) {
+                notifyProgress(progress, "整理共享数据文件", 15, 0, 0);
+                try {
+                    customCspSourceFiles = SyncFiles.countFiles(SyncFiles.CUSTOM_CSP_PATH);
+                    shared = SyncFiles.createArchive(SyncFiles.getPaths(SyncFiles.DEFAULT_PATHS));
+                    customCspFiles = SyncFiles.countArchiveFiles(shared == null ? null : shared.getFile(), SyncFiles.CUSTOM_CSP_PATH);
+                    if (customCspFiles < customCspSourceFiles) appendWarning(warning, "站点注入文件未完整写入备份");
+                } catch (Throwable e) {
+                    if (shared != null) shared.delete();
+                    shared = null;
+                    appendWarning(warning, "共享数据文件未写入备份");
+                    SpiderDebug.log("backup", "shared archive warning error=%s", e.getMessage());
+                    SpiderDebug.log("backup", e);
+                }
+                notifyProgress(progress, "整理登录态和云盘凭据", 30, shared == null ? 0 : shared.getZipSize(), 0);
+                try {
+                    login = LoginStateSync.createArchive();
+                } catch (Throwable e) {
+                    login = null;
+                    appendWarning(warning, "登录态和云盘凭据未写入备份");
+                    SpiderDebug.log("backup", "login archive warning error=%s", e.getMessage());
+                }
             }
             String warningText = warning.toString();
             byte[] data = backup.toString().getBytes(StandardCharsets.UTF_8);
-            byte[] manifest = manifest(shared, login, customCspSourceFiles, customCspFiles, backup.getWebHomeExtensionPreferenceCount(), backup.getWebHomeExtensionSourceCount(), warningText).getBytes(StandardCharsets.UTF_8);
-            long total = data.length + manifest.length + appFilesSize(Path.files(), Path.files());
+            byte[] manifest = manifest(effective, shared, login, customCspSourceFiles, customCspFiles, backup.getWebHomeExtensionPreferenceCount(), backup.getWebHomeExtensionSourceCount(), warningText).getBytes(StandardCharsets.UTF_8);
+            long total = data.length + manifest.length;
+            if (full) total += appFilesSize(Path.files(), Path.files());
             if (shared != null) total += shared.getFile().length();
             if (login != null) total += login.getFile().length();
             Counter counter = new Counter(total, progress);
@@ -148,10 +201,10 @@ public final class AppBackup {
                 addBytes(output, MANIFEST, manifest, counter);
                 if (shared != null) addFile(output, SHARED, shared.getFile(), counter);
                 if (login != null) addFile(output, LOGIN, login.getFile(), counter);
-                addAppFiles(output, Path.files(), Path.files(), counter);
+                if (full) addAppFiles(output, Path.files(), Path.files(), counter);
             }
             notifyProgress(progress, warningText.isEmpty() ? "备份完成" : "备份完成，但部分数据未写入", 100, target.length(), target.length());
-            SpiderDebug.log("backup", "create complete file=%s size=%d warning=%s", target.getAbsolutePath(), target.length(), warningText);
+            SpiderDebug.log("backup", "create complete file=%s size=%d scope=%s warning=%s", target.getAbsolutePath(), target.length(), effective.getKey(), warningText);
             return new CreateResult(warningText);
         } catch (Throwable e) {
             Path.clear(target);
@@ -216,36 +269,60 @@ public final class AppBackup {
         }
         Backup backup = Backup.objectFrom(json);
         try {
-            if (backup.getConfig().isEmpty()) throw new IOException("备份缺少接口配置数据");
-            String warning = validateManifest(manifestJson, shared, backup);
-            StringBuilder restoreWarning = new StringBuilder(warning);
-            notifyProgress(progress, "恢复共享数据文件", 55, sourceSize, sourceSize);
-            int sharedFiles = 0;
-            try {
-                sharedFiles = shared == null ? 0 : SyncFiles.restoreArchive(shared);
-            } catch (Throwable e) {
-                appendWarning(restoreWarning, "共享数据文件未能完整恢复");
-                SpiderDebug.log("backup", "shared restore warning error=%s", e.getMessage());
+            BackupScope scope = readScope(manifestJson);
+            boolean full = scope.isFull();
+            if (full && backup.getConfig().isEmpty()) throw new IOException("备份缺少接口配置数据");
+            if (!full && backup.getKeep().isEmpty() && backup.getHistory().isEmpty() && backup.getTmdbSeasonProgress().isEmpty()) {
+                throw new IOException("备份缺少收藏和播放记录数据");
             }
-            notifyProgress(progress, "恢复登录态和云盘凭据", 70, sourceSize, sourceSize);
+            StringBuilder restoreWarning = new StringBuilder(full ? validateManifest(manifestJson, shared, backup) : "");
+            int sharedFiles = 0;
             int loginFiles = 0;
-            try {
-                loginFiles = login == null ? 0 : LoginStateSync.restoreArchive(login);
-            } catch (Throwable e) {
-                appendWarning(restoreWarning, "登录态和云盘凭据未能完整恢复");
-                SpiderDebug.log("backup", "login restore warning error=%s", e.getMessage());
+            if (full) {
+                notifyProgress(progress, "恢复共享数据文件", 55, sourceSize, sourceSize);
+                try {
+                    sharedFiles = shared == null ? 0 : SyncFiles.restoreArchive(shared);
+                } catch (Throwable e) {
+                    appendWarning(restoreWarning, "共享数据文件未能完整恢复");
+                    SpiderDebug.log("backup", "shared restore warning error=%s", e.getMessage());
+                }
+                notifyProgress(progress, "恢复登录态和云盘凭据", 70, sourceSize, sourceSize);
+                try {
+                    loginFiles = login == null ? 0 : LoginStateSync.restoreArchive(login);
+                } catch (Throwable e) {
+                    appendWarning(restoreWarning, "登录态和云盘凭据未能完整恢复");
+                    SpiderDebug.log("backup", "login restore warning error=%s", e.getMessage());
+                }
             }
             notifyProgress(progress, "恢复数据库和设置", 85, sourceSize, sourceSize);
-            backup.restore(true);
-            reload();
+            backup.restore(scope);
+            // 局部备份不动接口配置，重新加载配置只会把用户当前的选择重置一遍。
+            if (full) reload();
             if (restoreWarning.length() > 0) restoreWarning.append("，其余可用数据已恢复");
             String warningText = restoreWarning.toString();
             notifyProgress(progress, warningText.isEmpty() ? "恢复完成" : "恢复完成，但部分数据缺失", 100, sourceSize, sourceSize);
-            SpiderDebug.log("backup", "restore complete shared=%d login=%d app=%d warning=%s", sharedFiles, loginFiles, appFiles, warningText);
+            SpiderDebug.log("backup", "restore complete shared=%d login=%d app=%d scope=%s warning=%s", sharedFiles, loginFiles, appFiles, scope.getKey(), warningText);
             return new RestoreResult(sharedFiles, loginFiles, appFiles, false, warningText);
         } finally {
             Path.clear(shared);
             Path.clear(login);
+        }
+    }
+
+    /**
+     * 读取备份清单里的范围字段。
+     *
+     * <p>旧备份没有该字段，一律按 {@link BackupScope#FULL} 处理，
+     * 避免老文件被当成局部备份而只恢复一半数据。
+     */
+    private static BackupScope readScope(String manifestJson) {
+        if (manifestJson == null || manifestJson.isEmpty()) return BackupScope.FULL;
+        try {
+            JsonObject object = App.gson().fromJson(manifestJson, JsonObject.class);
+            return object == null ? BackupScope.FULL : BackupScope.fromKey(string(object, "scope"));
+        } catch (Throwable e) {
+            SpiderDebug.log("backup", "manifest scope parse warning error=%s", e.getMessage());
+            return BackupScope.FULL;
         }
     }
 
@@ -276,10 +353,11 @@ public final class AppBackup {
         Backup.refreshWebHomeExtensions();
     }
 
-    private static String manifest(SyncFiles.Archive shared, LoginStateSync.Archive login, int customCspSourceFiles, int customCspFiles, int webHomeExtensionPrefs, int webHomeExtensionSources, String warning) {
+    private static String manifest(BackupScope scope, SyncFiles.Archive shared, LoginStateSync.Archive login, int customCspSourceFiles, int customCspFiles, int webHomeExtensionPrefs, int webHomeExtensionSources, String warning) {
         JsonObject object = new JsonObject();
         object.addProperty("app", "WebHTV");
         object.addProperty("version", 3);
+        object.addProperty("scope", (scope == null ? BackupScope.FULL : scope).getKey());
         object.addProperty("createdAt", System.currentTimeMillis());
         object.addProperty("sharedFiles", shared == null ? 0 : shared.getCount());
         object.addProperty("loginStateFiles", login == null ? 0 : login.getCount());

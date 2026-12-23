@@ -23,7 +23,6 @@ import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
-import org.robolectric.annotation.ConscryptMode;
 import org.robolectric.annotation.LooperMode;
 import org.robolectric.util.ReflectionHelpers;
 
@@ -37,7 +36,6 @@ import org.robolectric.shadows.ShadowService;
 import org.robolectric.shadows.ShadowLooper;
 
 @RunWith(RobolectricTestRunner.class)
-@ConscryptMode(ConscryptMode.Mode.OFF)
 @Config(sdk = 28, application = OriginPostMergeRegressionTest.TestApp.class)
 @LooperMode(LooperMode.Mode.PAUSED)
 public class OriginPostMergeRegressionTest {
@@ -61,8 +59,7 @@ public class OriginPostMergeRegressionTest {
         ReflectionHelpers.setStaticField(AppDatabase.class, "instance", null);
     }
 
-    @Test @ConscryptMode(ConscryptMode.Mode.OFF)
-@Config(sdk = {24, 25})
+    @Test @Config(sdk = {24, 25})
     public void nodeForegroundNotificationWorksBeforeAndroid26WithoutLoadingNode() throws Exception {
         OriginNodeService service = Robolectric.buildService(OriginNodeService.class).get();
         Method foreground = OriginNodeService.class.getDeclaredMethod("foreground", String.class);
@@ -78,8 +75,7 @@ public class OriginPostMergeRegressionTest {
     }
 
     @Test
-    @ConscryptMode(ConscryptMode.Mode.OFF)
-@Config(sdk = 27, shadows = {com.fongmi.android.tv.ui.activity.VideoDanmakuOwnershipTest.SurfaceIsolation.class,
+    @Config(sdk = 27, shadows = {com.fongmi.android.tv.ui.activity.VideoDanmakuOwnershipTest.SurfaceIsolation.class,
             RejectionArtworkIsolation.class})
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     public void tvReleasedOriginRejectionClearsWaitingFlagsAndShowsError() throws Exception {

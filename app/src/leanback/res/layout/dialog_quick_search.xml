@@ -14,13 +14,66 @@
     android:theme="@style/ThemeOverlay.WebHTV.GlassFocusRings">
 
     <com.google.android.material.textview.MaterialTextView
+        android:id="@+id/title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:gravity="center_vertical"
+        android:maxLines="1"
+        android:textColor="?attr/webhtvColorOnWallpaper"
+        android:textSize="18sp"
+        android:textStyle="bold"
+        tools:text="快搜“我以毒士为子入残局”" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <androidx.appcompat.widget.AppCompatEditText
+            android:id="@+id/keyword"
+            android:layout_width="0dp"
+            android:layout_height="46dp"
+            android:layout_weight="1"
+            android:background="@drawable/shape_quick_search_input"
+            android:gravity="center_vertical"
+            android:hint="@string/search_keyword"
+            android:imeOptions="actionSearch"
+            android:includeFontPadding="false"
+            android:inputType="text"
+            android:maxLines="1"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:singleLine="true"
+            android:textColor="?attr/webhtvColorOnWallpaper"
+            android:textColorHint="@color/webhtv_color_player_control_muted"
+            android:textSize="15sp" />
+
+        <androidx.appcompat.widget.AppCompatImageButton
+            android:id="@+id/search"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:layout_marginStart="10dp"
+            android:background="@drawable/shape_quick_search_icon_button"
+            android:contentDescription="@string/play_search"
+            android:focusable="true"
+            android:padding="12dp"
+            android:scaleType="center"
+            android:src="@drawable/ic_action_search"
+            app:tint="?attr/webhtvColorOnWallpaper" />
+
+    </LinearLayout>
+
+    <com.google.android.material.textview.MaterialTextView
         android:id="@+id/status"
         android:layout_width="match_parent"
-        android:layout_height="52dp"
+        android:layout_height="40dp"
         android:gravity="center"
         android:text="@string/search_progress"
         android:textColor="?attr/webhtvColorOnWallpaper"
-        android:textSize="18sp"
+        android:textSize="16sp"
         tools:text="(12/38)" />
 
     <FrameLayout
