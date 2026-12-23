@@ -2369,7 +2369,7 @@ function searchLocal(word) {
     $('#searchResult').html('');
     renderSearchHint('搜索中…', true);
     showLoading();
-    $.ajax({ url: '/api/search', type: 'post', data: { word }, timeout: 20000, cache: false })
+    $.ajax({ url: '/api/search', type: 'post', data: { word }, timeout: 45000, cache: false })
         .done(function (res) {
             renderSearchResult(res);
         })

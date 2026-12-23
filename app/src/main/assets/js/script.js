@@ -18,7 +18,7 @@ function search() {
     $('#searchResult').html('');
     // 搜尋走只讀的 /api/search：/action 與 /manage/action 在明文 HTTP 下會被直接拒絕，
     // 舊版把搜尋發到那裡，頁面表現為「點了沒反應」。
-    $.ajax({ url: '/api/search', type: 'post', data: { word }, timeout: 20000, cache: false })
+    $.ajax({ url: '/api/search', type: 'post', data: { word }, timeout: 45000, cache: false })
         .done(function (res) {
             renderSearchResult(res);
         })

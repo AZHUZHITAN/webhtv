@@ -54,8 +54,13 @@ public class Update {
      */
     public boolean hasUpdate() {
         if (!hasManifest()) return false;
-        if (code > BuildConfig.VERSION_CODE) return true;
-        if (code < BuildConfig.VERSION_CODE) return false;
+        if (code != BuildConfig.VERSION_CODE) return code > BuildConfig.VERSION_CODE;
+        // 版本号相同：只有清单与当前安装包都带构建戳、且清单更晚时才认为是一次新构建。
+        // 正式版清单里的 name 是 v5.6.64 这种不带戳的标签，此前会落到 isNewer 的
+        // 「缺戳即视为更新」分支，导致已装同版本仍被反复提示升级。
+        String currentStamp = AppVersion.buildStamp(AppVersion.stripPrefix(AppVersion.fullName()));
+        String targetStamp = AppVersion.buildStamp(AppVersion.stripPrefix(name));
+        if (currentStamp.isEmpty() || targetStamp.isEmpty()) return false;
         return AppVersion.isNewer(name);
     }
 

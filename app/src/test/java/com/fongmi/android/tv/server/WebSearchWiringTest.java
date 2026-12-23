@@ -92,6 +92,25 @@ public class WebSearchWiringTest {
     }
 
     @Test
+    public void searchCoversAllSitesLikeTheInAppSearch() throws Exception {
+        String search = read("main", "java", "com", "fongmi", "android", "tv", "server", "process", "WebSearch.java");
+        // 旧实现只取前 8 个站源、最多 60 条结果、4 线程、15 秒总超时，网页结果明显少于 App 内。
+        assertFalse(search.contains("MAX_SITES"));
+        assertFalse(search.contains("MAX_RESULTS"));
+        assertTrue(search.contains("for (Site site : VodConfig.get().getSites())"));
+        assertTrue(search.contains("Task.newSearchExecutor(Setting.getSearchThread())"));
+        assertTrue(search.contains("Trans.t2s(word)"));
+        assertTrue(search.contains("Constant.TIMEOUT_SEARCH"));
+        assertTrue(search.contains("ExecutorCompletionService"));
+
+        for (String js : new String[]{
+                read("main", "assets", "js", "script.js"),
+                read("main", "assets", "js", "manage.js")}) {
+            assertTrue(js.contains("url: '/api/search', type: 'post', data: { word }, timeout: 45000, cache: false"));
+        }
+    }
+
+    @Test
     public void detailEventOpensPlayerDetailOnBothFlavors() throws Exception {
         String event = read("main", "java", "com", "fongmi", "android", "tv", "event", "ServerEvent.java");
         assertTrue(event.contains("DETAIL"));

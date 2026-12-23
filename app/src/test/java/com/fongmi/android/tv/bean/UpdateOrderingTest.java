@@ -34,6 +34,15 @@ public class UpdateOrderingTest {
     }
 
     @Test
+    public void sameVersionCodeWithoutBuildStampIsNotAnUpdate() {
+        // 正式版清单的 name 是 v5.6.64 这种不带构建戳的标签；旧实现会落到
+        // 「缺戳即更新」分支，已装同版本仍被反复提示升级。
+        Update update = manifest("stable", "v5.6.64", BuildConfig.VERSION_CODE);
+        assertFalse("Same version code with a stamp-less manifest must not prompt an update",
+                update.hasUpdate());
+    }
+
+    @Test
     public void higherVersionCodeIsAlwaysAnUpdate() {
         Update update = manifest("stable", "v0.0.1-202001010000", BuildConfig.VERSION_CODE + 1);
         assertTrue(update.hasUpdate());

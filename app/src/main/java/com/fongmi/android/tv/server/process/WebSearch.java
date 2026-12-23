@@ -2,6 +2,7 @@ package com.fongmi.android.tv.server.process;
 
 import android.text.TextUtils;
 
+import com.fongmi.android.tv.Constant;
 import com.fongmi.android.tv.api.SiteApi;
 import com.fongmi.android.tv.api.config.VodConfig;
 import com.fongmi.android.tv.bean.Result;
@@ -9,8 +10,10 @@ import com.fongmi.android.tv.bean.Site;
 import com.fongmi.android.tv.bean.Vod;
 import com.fongmi.android.tv.event.ServerEvent;
 import com.fongmi.android.tv.server.impl.Process;
+import com.fongmi.android.tv.setting.Setting;
 import com.fongmi.android.tv.utils.Task;
 import com.github.catvod.crawler.SpiderDebug;
+import com.github.catvod.utils.Trans;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 
@@ -21,6 +24,8 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletionService;
+import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -50,10 +55,8 @@ public class WebSearch implements Process {
     static final String PATH = "/api/search";
     /** 搜索结果点击打开详情：只接受 {@link #PATH} 签出过的 token 与对应条目。 */
     static final String DETAIL_PATH = "/api/detail";
-    private static final int MAX_SITES = 8;
-    private static final int MAX_RESULTS = 60;
-    private static final long TIMEOUT_MS = TimeUnit.SECONDS.toMillis(15);
-    private static final int THREADS = 4;
+    /** 与 App 内搜索一致：全部可搜索站源、同样的并发度与单次搜索超时，不再截断站点与条数。 */
+    private static final long TIMEOUT_MS = Constant.TIMEOUT_SEARCH;
     private static final long TOKEN_TTL_MS = TimeUnit.MINUTES.toMillis(10);
     private static final int MAX_NAME_LENGTH = 120;
     private static final byte[] SIGN_KEY = new byte[32];
@@ -144,7 +147,6 @@ public class WebSearch implements Process {
         for (Site site : VodConfig.get().getSites()) {
             if (site == null || site.isEmpty() || !site.isSearchable()) continue;
             sites.add(site);
-            if (sites.size() >= MAX_SITES) break;
         }
         JsonObject out = new JsonObject();
         out.addProperty("code", 0);
@@ -157,35 +159,42 @@ public class WebSearch implements Process {
             out.addProperty("msg", "当前没有可搜索的站源");
             return out;
         }
+        // 与 App 内搜索（SearchTask + SiteViewModel.searchContent）保持一致：
+        // 关键词走繁转简、全部可搜索站源并发、并发数取设置里的搜索线程数（默认 20），
+        // 结果不再按站数或条数截断，避免网页结果明显少于软件内。
+        String keyword = Trans.t2s(word);
         List<Vod> merged = new ArrayList<>();
-        ExecutorService pool = Task.newSearchExecutor(Math.min(THREADS, sites.size()));
+        ExecutorService pool = Task.newSearchExecutor(Setting.getSearchThread());
+        CompletionService<Result> completion = new ExecutorCompletionService<>(pool);
         try {
-            List<Future<Result>> futures = new ArrayList<>();
+            int submitted = 0;
             for (Site site : sites) {
-                futures.add(pool.submit(() -> {
+                completion.submit(() -> {
                     try {
-                        return SiteApi.searchContent(site, word, false, "1");
+                        return SiteApi.searchContent(site, keyword, false, "1");
                     } catch (Exception e) {
                         return Result.empty();
                     }
-                }));
+                });
+                submitted++;
             }
             long deadline = System.currentTimeMillis() + TIMEOUT_MS;
-            for (int i = 0; i < futures.size(); i++) {
-                Future<Result> future = futures.get(i);
+            for (int i = 0; i < submitted; i++) {
                 long remaining = deadline - System.currentTimeMillis();
                 if (remaining <= 0) break;
+                Future<Result> future = completion.poll(remaining, TimeUnit.MILLISECONDS);
+                if (future == null) break;
                 try {
-                    Result result = future.get(remaining, TimeUnit.MILLISECONDS);
+                    Result result = future.get();
                     if (result == null) continue;
                     for (Vod vod : result.getList()) {
-                        if (vod == null || merged.size() >= MAX_RESULTS) continue;
-                        merged.add(vod);
+                        if (vod != null) merged.add(vod);
                     }
-                } catch (Exception e) {
-                    future.cancel(true);
+                } catch (Exception ignored) {
                 }
             }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         } finally {
             pool.shutdownNow();
         }
