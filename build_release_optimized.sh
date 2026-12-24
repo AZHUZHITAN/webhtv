@@ -49,3 +49,22 @@ if [ -d app/build ]; then
 fi
 # 历史构建日志只保留最近 3 份
 ls -t D:/AndroidBuildEnv/build_optimized_*.log 2>/dev/null | tail -n +4 | xargs -r rm -f 2>/dev/null || true
+
+# === 编译成功后清理 Release 目录中的旧源码压缩包与旧版本 APK ===
+# 只保留当前版本号对应的产物：webhtv-<当前版本>-plus-source.zip 与
+# *-<当前版本>.apk；未加版本号的 APK 用本次构建产物覆盖（同步脚本回退用），
+# 其余历史版本的 zip / 版本化 APK 一律删除。
+VERSION="$(sed -n 's/^        versionName "\(.*\)"$/\1/p' app/build.gradle | head -n 1)"
+if [ -n "$VERSION" ]; then
+    echo "=== Cleaning old Release bundles / APKs (keep $VERSION) ==="
+    # 旧源码压缩包
+    find Release -maxdepth 1 -type f -name 'webhtv-*-plus-source.zip' \
+        ! -name "webhtv-$VERSION-plus-source.zip" -print -delete 2>/dev/null || true
+    # 旧版本化 APK（各 flavor 仅保留当前版本）
+    find Release/apk -maxdepth 1 -type f -name '*-*.apk' \
+        ! -name "*-$VERSION.apk" -print -delete 2>/dev/null || true
+    # 未加版本号的 APK 刷新为本次构建产物
+    cp -f app/build/outputs/apk/leanbackArmeabi_v7a/release/leanback-armeabi_v7a.apk Release/apk/leanback-armeabi_v7a.apk 2>/dev/null || true
+    cp -f app/build/outputs/apk/mobileArm64_v8a/release/mobile-arm64_v8a.apk Release/apk/mobile-arm64_v8a.apk 2>/dev/null || true
+    echo "=== Release cleanup done ==="
+fi
