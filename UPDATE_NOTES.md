@@ -1,5 +1,17 @@
 # WebHTV 更新说明
 
+## v5.6.76（versionCode 636）
+
+发布日期：2026-12-25
+
+修复（局域网网页 / 双端，恢复官方 Silent1566/webhtv 方案）：
+
+- 网页 `/` 与 `/m` 恢复在自身 HTTP 源上直接读写 `/action`、`/manage/action`、`/manage/sync/start`，移除浏览器自签 TLS 证书信任与「安全通道配对」弹窗；不再出现「打开安全通道并信任证书」跳转失败或连接不了服务器的问题。
+- 移除两页对 `js/lanSecure.js` 的加载与全部 `LanSecure.request` 调用；APK 链接推送按官方 `apk_url` 动作直接明文提交，其余搜索/推送/设定/同步/文件操作均直接 POST。
+- App 对 App 的「局域网控制授权」TLS 安全通道与配对码机制保持不变，仅网页端恢复官方明文方案。
+
+版本：5.6.75/635 → 5.6.76/636；TV=armeabi-v7a、手机=arm64-v8a 双端 R8 Release 同步；APK 资产与清单下载地址带版本号文件名（`*-5.6.76.apk`）。
+
 ## v5.6.75（versionCode 635）
 
 发布日期：2026-12-25

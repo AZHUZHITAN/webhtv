@@ -87,11 +87,9 @@ public class Nano extends NanoHTTPD {
     @Override
     public Response serve(IHTTPSession session) {
         String url = session.getUri().trim();
-        if (LanTlsPolicy.rejectPlaintext(url)) {
-            Response denied = error(Response.Status.FORBIDDEN, "Secure LAN transport required");
-            denied.closeConnection(true);
-            return denied;
-        }
+        // 与官方 Silent1566/webhtv 一致：局域网网页在自身 HTTP 源上直接读写 /action、
+        // /manage/action、/manage/sync/start，不再要求浏览器信任自签 TLS 证书或弹配对码；
+        // 设备间安全通道（LanTlsServer / LanPairingDialog）仍保留供 App 对 App 使用。
         Map<String, String> files = new HashMap<>();
         boolean pcImport = ConfigImport.PATH.equals(url);
         if (pcImport) {

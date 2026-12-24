@@ -160,12 +160,7 @@ function renderSearchHint(text, loading) {
 function push() {
     const url = $('#push_url').val().trim();
     if (!url) { warnToast(t('请输入播放网址...')); return; }
-    if (LanSecure.isHttpsApkUrl(url)) {
-        warnToast(t('正在发送…'));
-        LanSecure.pushApkUrl(url, null, () => warnToast(t('APK 推送已发送')), msg => warnToast(msg));
-        return;
-    }
-    doAction('push', { url });
+    doAction(/^https?:\/\/\S+\.apk(?:[?#]\S*)?$/i.test(url) ? 'apk_url' : 'push', { url });
 }
 
 function setting() {
@@ -281,9 +276,10 @@ function setDanmakuSize(val, label) {
 }
 
 function doAction(action, kv, done) {
-    LanSecure.request('/action', { ...kv, do: action },
-        () => { if (done) done(); },
-        msg => warnToast(msg || t('设置失败')));
+    // 与官方 Silent1566/webhtv 一致：直接明文 POST /action，无需浏览器信任自签证书。
+    $.post('/action', { ...kv, do: action })
+        .done(() => { if (done) done(); })
+        .fail(() => warnToast(t('设置失败')));
 }
 
 function openDialog(id) {

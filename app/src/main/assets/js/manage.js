@@ -306,17 +306,7 @@ function postJson(url, data, done, failText = t('保存失败')) {
 
 function postAction(url, data, done, failText = t('操作失败')) {
     if (blockOfflineRemote(url, data)) return;
-    if (url === '/manage/action') {
-        const payload = Object.assign({}, data);
-        const remoteTarget = payload.target || '';
-        delete payload.target;
-        showLoading();
-        LanSecure.request('/action', payload,
-            () => { hideLoading(); if (done) done(); },
-            msg => { hideLoading(); warnToast(msg || failText); },
-            remoteTarget || undefined);
-        return;
-    }
+    // 与官方 Silent1566/webhtv 一致：直接在同一 HTTP 源提交动作，无需 TLS 配对弹窗。
     showLoading();
     $.ajax({ url, type: 'post', data, timeout: REQUEST_TIMEOUT, cache: false })
         .done(done)
@@ -1332,13 +1322,16 @@ function startSyncManage() {
         return;
     }
     showLoading();
-    LanSecure.request('/manage/sync/start', {
-        device: target,
-        uuid: targetUuid(),
-        mode: syncMode,
-        options: JSON.stringify(options),
-        paths: syncPaths.join('\n')
-    }, res => {
+    $.ajax({
+        url: '/manage/sync/start', type: 'post', timeout: REQUEST_TIMEOUT, cache: false,
+        data: {
+            device: target,
+            uuid: targetUuid(),
+            mode: syncMode,
+            options: JSON.stringify(options),
+            paths: syncPaths.join('\n')
+        }
+    }).done(res => {
         hideLoading();
         let data = {};
         try { data = parseJson(res); } catch (e) {}
@@ -1346,9 +1339,9 @@ function startSyncManage() {
         const zipSize = Number(data.zipSize || 0) + Number(data.loginZipSize || 0);
         const detail = fileCount ? ` · ${fileCount} ${t('个文件 ·')} ${formatFileSize(zipSize, false)}` : '';
         warnToast((syncMode === 'push' ? t('推送完成') : t('拉取已完成')) + detail);
-    }, msg => {
+    }).fail((xhr, status) => {
         hideLoading();
-        warnToast(msg || t('同步失败'));
+        warnToast(requestError(xhr, status, t('同步失败')));
     });
 }
 
@@ -2650,14 +2643,8 @@ function remotePush() {
     const url = $('#remotePushUrl').val().trim();
     if (!url) { warnToast(t('请输入播放地址')); return; }
     if (mode === 'remote' && !target) { ensureActionTarget(); return; }
-    if (LanSecure.isHttpsApkUrl(url)) {
-        showLoading();
-        LanSecure.pushApkUrl(url, mode === 'remote' ? target : null,
-            () => { hideLoading(); warnToast(t('APK 推送已发送')); },
-            msg => { hideLoading(); warnToast(msg || t('推送发送失败')); });
-        return;
-    }
-    const payload = mode === 'remote' ? { target, do: 'push', url } : { do: 'push', url };
+    const apk = /^https?:\/\/\S+\.apk(?:[?#]\S*)?$/i.test(url);
+    const payload = mode === 'remote' ? { target, do: apk ? 'apk_url' : 'push', url } : { do: apk ? 'apk_url' : 'push', url };
     postAction('/manage/action', payload, () => warnToast(t('已发送推送')), t('推送发送失败'));
 }
 function ensureActionTarget() {
