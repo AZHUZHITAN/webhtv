@@ -80,7 +80,8 @@ def main():
             packages[0]["abi"] = abi
 
         changelog = data.get("changelog") or []
-        data["changelog"] = list(args.note) + changelog
+        # 只保留最新 10 条更新记录，避免清单随版本累积无限膨胀。
+        data["changelog"] = (list(args.note) + changelog)[:10]
 
         with open(path, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
