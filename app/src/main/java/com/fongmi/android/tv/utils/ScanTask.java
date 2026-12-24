@@ -52,8 +52,10 @@ public class ScanTask {
             List<Device> devices = Device.getAll().stream().filter(device -> device.isApp() && !Device.get().equals(device)).toList();
             List<String> bases = getBase(localIps);
             List<String> urls = new ArrayList<>(getUrl(bases, PORT_START));
-            run(devices, urls, true, localUrls);
-            run(List.of(), getUrl(bases, PORT_START + 1, PORT_END), false, localUrls);
+            // 两批扫描全部结束后才回调 onFinish：此前第一批结束就上报扫描完成，
+            // 网页端据此停止轮询，9979~9998 端口上后续发现的设备也就永远刷不出来。
+            run(devices, urls, false, localUrls);
+            run(List.of(), getUrl(bases, PORT_START + 1, PORT_END), true, localUrls);
         });
     }
 
@@ -75,7 +77,7 @@ public class ScanTask {
     private void run(List<Device> devices, List<String> urls, boolean notifyFinish, List<String> localUrls) {
         AtomicInteger count = new AtomicInteger(devices.size() + urls.size());
         if (notifyFinish && count.get() == 0) finish();
-        for (Device device : devices) submit(device.getIp(), device, notifyFinish ? count : null, localUrls);
+        for (Device device : devices) submit(deviceUrl(device.getIp()), device, notifyFinish ? count : null, localUrls);
         for (String url : urls) submit(url, null, notifyFinish ? count : null, localUrls);
     }
 
@@ -95,6 +97,13 @@ public class ScanTask {
         } catch (RejectedExecutionException ignored) {
             if (count != null && count.decrementAndGet() == 0) finish();
         }
+    }
+
+    /** 已配置设备可能只保存了裸 IP，补上默认服务端口，避免被当成 80 端口探测而误判离线并删除。 */
+    private static String deviceUrl(String ip) {
+        String value = ip == null ? "" : ip.trim();
+        if (value.startsWith("http://") || value.startsWith("https://")) return value;
+        return "http://" + value + ":" + PORT_START;
     }
 
     private List<String> getBase(List<String> ips) {

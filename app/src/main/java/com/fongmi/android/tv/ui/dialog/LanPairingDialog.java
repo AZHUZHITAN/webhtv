@@ -5,7 +5,9 @@ import android.graphics.Rect;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
-import android.widget.ScrollView;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AlertDialog;
@@ -23,6 +25,7 @@ import com.fongmi.android.tv.server.LanPeerStore;
 import com.fongmi.android.tv.server.LanPeers;
 import com.fongmi.android.tv.server.Server;
 import com.fongmi.android.tv.theme.WebHtvAlertDialogBuilder;
+import com.fongmi.android.tv.ui.custom.CustomNestedScrollView;
 import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.ResUtil;
 import com.fongmi.android.tv.utils.Task;
@@ -102,7 +105,7 @@ public final class LanPairingDialog {
         MaterialButton revokeAll = binding.revokeAll;
         AlertDialog dialog = builder.setTitle(R.string.lan_pairing_entry).setView(binding.getRoot())
                 .setNegativeButton(android.R.string.cancel, null).create();
-        ScrollView scroll = (ScrollView) binding.getRoot();
+        CustomNestedScrollView scroll = (CustomNestedScrollView) binding.getRoot();
         View.OnKeyListener dpadScroll = (v, keyCode, event) -> dpadScroll(scroll, v, keyCode, event);
         enabled.setOnKeyListener(dpadScroll);
         writes.setOnKeyListener(dpadScroll);
@@ -111,6 +114,7 @@ public final class LanPairingDialog {
         revokeAll.setOnKeyListener(dpadScroll);
         boolean leanback = Util.isLeanback();
         dialog.setOnShowListener(ignored -> {
+            constrainHeight(activity, dialog, scroll);
             if (!leanback) return;
             View target = enabled.isEnabled() ? enabled : generate;
             binding.getRoot().post(target::requestFocus);
@@ -162,8 +166,9 @@ public final class LanPairingDialog {
                             digest.setText(context.getString(R.string.lan_pairing_fingerprint, LanRemotePairDialog.grouped(current.fingerprint)));
                             code.setVisibility(View.VISIBLE);
                             digest.setVisibility(View.VISIBLE);
-                            // 配对码/指纹不在焦点链上：出现后主动滚到可见区，避免被弹窗裁切。
-                            scroll.post(() -> scroll.smoothScrollBy(0, ResUtil.dp2px(140)));
+                            // 配对码/指纹不在焦点链上：出现后滚到指纹底部进入可视区，避免被弹窗裁切。
+                            scroll.post(() -> scroll.smoothScrollTo(0,
+                                    Math.max(0, digest.getBottom() + ResUtil.dp2px(12) - scroll.getHeight())));
                         } else if (outcome.preparing) status.setText(R.string.lan_pairing_preparing);
                         if (outcome.revoked > 0) Notify.show(context.getString(R.string.lan_pairing_revoked, outcome.revoked));
                     });
@@ -260,10 +265,43 @@ public final class LanPairingDialog {
     }
 
     /**
-     * 遥控上下键：目标控件已在可视区内才交给系统焦点导航；否则滚动 ScrollView。
+     * 弹窗高度随安全区收敛，保证内容超出一屏时由滚动区内部滚动而不是被窗口裁切。
+     *
+     * <p>AlertDialog 的自定义视图外层（标题栏、按钮栏、面板边距）是 wrap_content：
+     * 若根滚动视图也 wrap_content 且不设上限，窗口会按内容完整高度测量，超出屏幕的部分
+     * 直接被裁掉，ScrollView 自身始终没有可滚动空间（滑动条不动、遥控上下也滚不动）。
+     * 这里先按实际宽度量出除外层 chrome 外的高度，再把剩余的可用高度作为滚动区上限。</p>
+     */
+    private static void constrainHeight(FragmentActivity activity, AlertDialog dialog, CustomNestedScrollView scroll) {
+        Window window = dialog.getWindow();
+        if (window == null) return;
+        int safeHeight = DialogSafeArea.height(activity, window);
+        int width = Math.max(ResUtil.dp2px(280), Math.min(ResUtil.dp2px(600),
+                (int) (DialogSafeArea.width(activity, window) * (Util.isLeanback() ? 0.62f : 0.92f))));
+        WindowManager.LayoutParams params = window.getAttributes();
+        params.width = width;
+        params.height = WindowManager.LayoutParams.WRAP_CONTENT;
+        window.setAttributes(params);
+        window.setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT);
+        View panel = dialog.findViewById(com.google.android.material.R.id.parentPanel);
+        if (panel == null) return;
+        ViewGroup.LayoutParams lp = scroll.getLayoutParams();
+        if (lp == null) return;
+        int original = lp.height;
+        scroll.setMaxHeight(0);
+        lp.height = 1;
+        panel.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int chrome = Math.max(0, panel.getMeasuredHeight() - 1);
+        lp.height = original;
+        scroll.setMaxHeight(Math.max(ResUtil.dp2px(120), safeHeight - ResUtil.dp2px(24) - chrome));
+    }
+
+    /**
+     * 遥控上下键：目标控件已在可视区内才交给系统焦点导航；否则滚动滚动区。
      * 配对码/指纹文本不可聚焦，弹窗内容超出一屏时若不做该拦截，遥控永远滚不到它们。
      */
-    private static boolean dpadScroll(ScrollView scroll, View focused, int keyCode, KeyEvent event) {
+    private static boolean dpadScroll(CustomNestedScrollView scroll, View focused, int keyCode, KeyEvent event) {
         if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
         int direction = keyCode == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : keyCode == KeyEvent.KEYCODE_DPAD_UP ? -1 : 0;
         if (direction == 0) return false;
@@ -275,11 +313,17 @@ public final class LanPairingDialog {
         return true;
     }
 
-    private static boolean visibleInViewport(ScrollView scroll, View view) {
+    /**
+     * offsetDescendantRectToMyCoords 返回的是未扣除 scrollY 的内容坐标，
+     * 必须与 [scrollY, scrollY + height] 的当前视口比较；否则滚动后目标仍被判为不可见，
+     * 上下键会一直被滚动拦截、焦点永远无法落到目标控件。
+     */
+    private static boolean visibleInViewport(CustomNestedScrollView scroll, View view) {
         Rect rect = new Rect();
         view.getDrawingRect(rect);
         scroll.offsetDescendantRectToMyCoords(view, rect);
-        return rect.top >= 0 && rect.bottom <= scroll.getHeight();
+        int top = scroll.getScrollY();
+        return rect.top >= top && rect.bottom <= top + scroll.getHeight();
     }
 
     /**
@@ -290,6 +334,7 @@ public final class LanPairingDialog {
         boolean gen = generate.isEnabled();
         boolean dev = devices.isEnabled();
         boolean rev = revokeAll.isEnabled();
+        enabled.setNextFocusUpId(rev ? revokeAll.getId() : (dev ? devices.getId() : (gen ? generate.getId() : writes.getId())));
         enabled.setNextFocusDownId(writes.getId());
         writes.setNextFocusUpId(enabled.getId());
         writes.setNextFocusDownId(gen ? generate.getId() : (dev ? devices.getId() : enabled.getId()));

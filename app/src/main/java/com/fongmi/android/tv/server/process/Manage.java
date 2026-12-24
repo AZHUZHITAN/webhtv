@@ -66,6 +66,7 @@ public class Manage implements Process {
     private static final MediaType ZIP = MediaType.parse("application/zip");
 
     private volatile boolean deviceScanning;
+    private volatile ScanTask deviceScan;
 
     @Override
     public boolean isRequest(IHTTPSession session, String url) {
@@ -171,6 +172,8 @@ public class Manage implements Process {
     private void startDeviceScan() {
         synchronized (this) {
             if (deviceScanning) return;
+            ScanTask previous = deviceScan;
+            if (previous != null) previous.stop();
             deviceScanning = true;
             ScanTask.Listener listener = new ScanTask.Listener() {
                 @Override
@@ -181,10 +184,12 @@ public class Manage implements Process {
                 public void onFinish() {
                     synchronized (Manage.this) {
                         deviceScanning = false;
+                        deviceScan = null;
                     }
                 }
             };
-            new ScanTask(listener).start();
+            deviceScan = new ScanTask(listener);
+            deviceScan.start();
         }
     }
 

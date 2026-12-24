@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<com.fongmi.android.tv.ui.custom.CustomNestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:clipToPadding="false"
     android:fadeScrollbars="false"
-    android:overScrollMode="never">
+    android:overScrollMode="never"
+    app:maxHeight="240dp">
 
     <androidx.appcompat.widget.LinearLayoutCompat
         android:layout_width="match_parent"
@@ -148,4 +149,4 @@
             app:strokeWidth="@dimen/webhtv_focus_ring_width" />
 
     </androidx.appcompat.widget.LinearLayoutCompat>
-</ScrollView>
+</com.fongmi.android.tv.ui.custom.CustomNestedScrollView>

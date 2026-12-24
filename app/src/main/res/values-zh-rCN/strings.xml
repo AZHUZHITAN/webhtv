@@ -3224,5 +3224,6 @@
     <string name="update_install_canceled">已取消安装，当前版本保持不变。</string>
     <string name="update_install_failed">安装未完成：%1$s。若系统拦截安装（纯净模式/安装锁），请允许本应用安装后重试。</string>
     <string name="update_install_blocked">被系统安装器拦截</string>
+    <string name="update_install_version_mismatch">安装回报成功但版本号未更新，请从系统安装界面重新安装。</string>
 
 </resources>
