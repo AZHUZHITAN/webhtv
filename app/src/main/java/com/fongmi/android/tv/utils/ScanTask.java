@@ -27,7 +27,9 @@ public class ScanTask {
 
     private static final int PORT_START = 9978;
     private static final int PORT_END = 9998;
-    private static final int PARALLELISM = 64;
+    // 64 并发在手机等低配设备上会占满网络栈，拖慢本机 9978 网页服务（心跳超时、设备列表刷不出）；
+    // 24 并发配合官方的「先 9978 快速一轮、再补其他端口」节奏，可在 2~3 秒内发现同一路由下的设备。
+    private static final int PARALLELISM = 24;
 
     private final CopyOnWriteArrayList<Future<?>> future;
     private final ExecutorService executor;
@@ -36,7 +38,7 @@ public class ScanTask {
     private volatile boolean stopped;
 
     public ScanTask(Listener listener) {
-        this.client = OkHttp.client(500);
+        this.client = OkHttp.client(400);
         this.executor = Executors.newFixedThreadPool(PARALLELISM);
         this.future = new CopyOnWriteArrayList<>();
         this.listener = listener;
@@ -52,10 +54,10 @@ public class ScanTask {
             List<Device> devices = Device.getAll().stream().filter(device -> device.isApp() && !Device.get().equals(device)).toList();
             List<String> bases = getBase(localIps);
             List<String> urls = new ArrayList<>(getUrl(bases, PORT_START));
-            // 两批扫描全部结束后才回调 onFinish：此前第一批结束就上报扫描完成，
-            // 网页端据此停止轮询，9979~9998 端口上后续发现的设备也就永远刷不出来。
-            run(devices, urls, false, localUrls);
-            run(List.of(), getUrl(bases, PORT_START + 1, PORT_END), true, localUrls);
+            // 与官方一致：先快速扫 9978 与已配置设备并结束扫描状态，网页端立即刷新列表；
+            // 9979~9998 作为后台补充轮次，不阻塞前端的扫描完成信号。
+            run(devices, urls, true, localUrls);
+            run(List.of(), getUrl(bases, PORT_START + 1, PORT_END), false, localUrls);
         });
     }
 

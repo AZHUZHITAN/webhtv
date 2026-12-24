@@ -42,14 +42,23 @@ public final class ApkInstaller {
     public static void install(File file) {
         Context context = App.get();
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || file == null || !file.exists()) {
-            FileUtil.openFile(file);
+            openCompat(file);
             return;
         }
         try {
             installSession(context, file);
         } catch (Exception e) {
             // 会话安装不可用（权限被撤销、存储异常等）时退回 ACTION_VIEW 兼容路径。
+            openCompat(file);
+        }
+    }
+
+    private static void openCompat(File file) {
+        try {
             FileUtil.openFile(file);
+        } catch (Exception e) {
+            // 电视端无 ACTION_VIEW 安装界面时只提示，不让更新流程崩溃。
+            Notify.show(R.string.update_install_blocked);
         }
     }
 
@@ -128,7 +137,12 @@ public final class ApkInstaller {
                 try {
                     context.startActivity(confirm);
                 } catch (Exception e) {
-                    FileUtil.openFile(PathCache.updateApk());
+                    // 电视端可能没有处理 ACTION_VIEW APK 的安装界面，回退失败不得导致应用闪退。
+                    try {
+                        FileUtil.openFile(PathCache.updateApk());
+                    } catch (Exception ignored) {
+                        Notify.show(R.string.update_install_blocked);
+                    }
                 }
             }
             return;

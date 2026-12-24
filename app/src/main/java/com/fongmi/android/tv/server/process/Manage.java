@@ -154,7 +154,10 @@ public class Manage implements Process {
     }
 
     private Response devices(Map<String, String> params) {
-        if (bool(params.get("scan"), false)) startDeviceScan();
+        if (bool(params.get("scan"), false)) {
+            probeSavedDevices();
+            startDeviceScan();
+        }
         JsonObject object = new JsonObject();
         object.addProperty("scanning", deviceScanning);
         object.add("local", App.gson().toJsonTree(Device.get()));
@@ -162,6 +165,39 @@ public class Manage implements Process {
         for (Device device : Device.getAll()) if (device.isApp() && !Device.get().equals(device)) devices.add(App.gson().toJsonTree(device));
         object.add("devices", devices);
         return json(object);
+    }
+
+    /**
+     * 点「发现」时先同步复核已保存/已配对过的设备（短超时、最多 8 台），
+     * 让已配置设备立即出现在本次响应中，不必等全网段异步扫描结束；
+     * 对暂时离线的设备不执行删除，避免误删配置。
+     */
+    private void probeSavedDevices() {
+        List<Device> saved;
+        try {
+            saved = Device.getAll();
+        } catch (RuntimeException ignored) {
+            return;
+        }
+        okhttp3.OkHttpClient client = OkHttp.client(250);
+        int checked = 0;
+        for (Device device : saved) {
+            if (!device.isApp() || Device.get().equals(device) || checked >= 8) continue;
+            checked++;
+            String url = device.getIp() == null ? "" : device.getIp().trim();
+            if (url.isEmpty()) continue;
+            if (!url.startsWith("http://") && !url.startsWith("https://")) url = "http://" + url + ":9978";
+            try (okhttp3.Response response = client.newCall(new Request.Builder().url(url + "/device").build()).execute()) {
+                ResponseBody body = response.body();
+                if (!response.isSuccessful() || body == null) continue;
+                Device found = Device.objectFrom(body.string());
+                if (found != null && !Device.get().equals(found)) {
+                    found.setIp(url);
+                    found.save();
+                }
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     /**
