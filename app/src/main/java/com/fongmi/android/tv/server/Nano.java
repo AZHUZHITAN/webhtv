@@ -141,7 +141,7 @@ public class Nano extends NanoHTTPD {
         }
     }
 
-    private Response getAssets(String path) {
+    public static Response getAssets(String path) {
         try {
             if (path.isEmpty()) path = INDEX;
             if ("m".equals(path)) path = "manage.html";

@@ -621,7 +621,7 @@ public class Manage implements Process {
         return !p.isEmpty() && (p.equals(c) || c.startsWith(p + "/"));
     }
 
-    private Response syncStart(Map<String, String> params) throws IOException {
+    public Response syncStart(Map<String, String> params) throws IOException {
         String device = params.get("device");
         if (TextUtils.isEmpty(device)) return Nano.error(Status.BAD_REQUEST, "Missing device");
         String direction = params.getOrDefault("mode", "push");
@@ -636,9 +636,14 @@ public class Manage implements Process {
             if (!pull && options.isMpvConfig()) mpvArchive = MpvConfigSync.createArchive();
             if (!pull && options.isLoginState()) loginArchive = LoginStateSync.createArchive();
             RequestBody body = buildSyncBody(pull, options, archive, mpvArchive, loginArchive);
+            String targetUuid = params.get("uuid");
+            if (TextUtils.isEmpty(targetUuid) || !com.fongmi.android.tv.server.LanClient.paired(targetUuid)) {
+                return Nano.error(Status.FORBIDDEN, "Reciprocal LAN pairing required");
+            }
             String remote = device.replaceAll("/+$", "") + "/action?do=sync&mode=" + (pull ? "2" : "1") + "&type=backup";
             SpiderDebug.log("sync", "manage start direction=%s device=%s options=%s archive=%s", pull ? "pull" : "push", device, options, archive == null ? "none" : archive.getFile().getAbsolutePath());
-            try (okhttp3.Response response = OkHttp.client(Constant.TIMEOUT_SYNC_TRANSFER).newCall(new Request.Builder().url(remote).post(body).build()).execute()) {
+            okhttp3.Call call = com.fongmi.android.tv.server.LanClient.newCall(OkHttp.client(Constant.TIMEOUT_SYNC_TRANSFER), remote, targetUuid, body);
+            try (okhttp3.Response response = call.execute()) {
                 if (!response.isSuccessful()) {
                     ResponseBody responseBody = response.body();
                     String text = responseBody == null ? response.message() : responseBody.string();

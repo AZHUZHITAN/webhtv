@@ -158,11 +158,21 @@ function renderSearchHint(text, loading) {
 }
 
 function push() {
-    doAction('push', { url: $('#push_url').val() });
+    const url = $('#push_url').val().trim();
+    if (!url) { warnToast(t('请输入播放网址...')); return; }
+    if (LanSecure.isHttpsApkUrl(url)) {
+        warnToast(t('正在发送…'));
+        LanSecure.pushApkUrl(url, null, () => warnToast(t('APK 推送已发送')), msg => warnToast(msg));
+        return;
+    }
+    doAction('push', { url });
 }
 
 function setting() {
-    doAction('setting', { text: $('#setting_text').val(), name: $('#setting_name').val() });
+    const text = $('#setting_text').val().trim();
+    const name = $('#setting_name').val().trim();
+    if (!text) { warnToast(t('请填写接口地址')); return; }
+    doAction('setting', { text, name }, () => warnToast(t('线路已设置并生效')));
 }
 
 let pickerPath = '';
@@ -270,8 +280,10 @@ function setDanmakuSize(val, label) {
     closeDialog('danmakuSizeDialog');
 }
 
-function doAction(action, kv) {
-    $.post('/action', { ...kv, do: action });
+function doAction(action, kv, done) {
+    LanSecure.request('/action', { ...kv, do: action },
+        () => { if (done) done(); },
+        msg => warnToast(msg || t('设置失败')));
 }
 
 function openDialog(id) {

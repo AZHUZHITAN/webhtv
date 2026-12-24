@@ -137,7 +137,7 @@ public class Action implements Process {
         if (TextUtils.isEmpty(path)) return;
         if (path.endsWith(".apk")) FileUtil.openFile(Path.local(path));
         else if (path.endsWith(".srt") || path.endsWith(".ssa") || path.endsWith(".ass")) RefreshEvent.subtitle(path);
-        else ServerEvent.setting(path);
+        else applySetting(path, "");
     }
 
     private void onPush(Map<String, String> params) {
@@ -153,10 +153,20 @@ public class Action implements Process {
     }
 
     private void onSetting(Map<String, String> params) {
-        String text = params.get("text");
-        String name = params.get("name");
+        applySetting(params.get("text"), params.get("name"));
+    }
+
+    /**
+     * 网页「设定」与文件浏览器「使用」：先让设置界面显示，再按 /m 新增接口同一条路径
+     * 保存并加载配置，保证点击「确定」后 APK 内线路设置既显示也生效。
+     */
+    private void applySetting(String text, String name) {
         if (TextUtils.isEmpty(text)) return;
-        ServerEvent.setting(text, name);
+        String url = text.trim();
+        String label = name == null ? "" : name.trim();
+        ServerEvent.setting(url, label);
+        Config config = Config.find(url, label, 0).save();
+        VodConfig.load(config, new Callback());
     }
 
     private void onRefresh(Map<String, String> params) {

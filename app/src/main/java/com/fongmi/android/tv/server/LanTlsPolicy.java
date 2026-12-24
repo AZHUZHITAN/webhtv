@@ -20,6 +20,8 @@ final class LanTlsPolicy {
     static final String PAIR_PATH = "/lan/pair";
     static final String ACTION_PATH = "/action";
     static final String INFO_PATH = "/lan/info";
+    static final String FINGERPRINT_PATH = "/lan/fingerprint";
+    static final String MANAGE_SYNC_PATH = "/manage/sync/start";
     static final int PORT_OFFSET = 1000;
     static final int FIRST_HTTP_PORT = 9978;
     static final int LAST_HTTP_PORT = 9998;
@@ -30,7 +32,7 @@ final class LanTlsPolicy {
     static final long MULTIPART_LIMIT = 1024L * 1024 * 1024;
     private static final int HEAD_LIMIT = 8192;
     private static final Pattern HEADER_NAME = Pattern.compile("[!#$%&'*+.^_`|~0-9A-Za-z-]+");
-    private static final Pattern REQUEST_LINE = Pattern.compile("(?:GET|POST) /[!$&'()*+,;=:@/?A-Za-z0-9._~%-]* HTTP/1[.][01]");
+    private static final Pattern REQUEST_LINE = Pattern.compile("(?:GET|POST|OPTIONS) /[!$&'()*+,;=:@/?A-Za-z0-9._~%-]* HTTP/1[.][01]");
     private static final Pattern LENGTH = Pattern.compile("[0-9]{1,19}");
 
     private LanTlsPolicy() {
@@ -38,7 +40,33 @@ final class LanTlsPolicy {
 
     static boolean rejectPlaintext(String path) {
         return path.startsWith(ACTION_PATH) || PAIR_PATH.equals(path)
-                || "/manage/action".equals(path) || "/manage/sync/start".equals(path);
+                || "/manage/action".equals(path) || MANAGE_SYNC_PATH.equals(path);
+    }
+
+    /**
+     * Only the device's own HTTP web UI may call the TLS control port from a browser.
+     *
+     * <p>The allowed origin is exactly {@code http://<same host>:<tlsPort-1000>} and never a
+     * wildcard or arbitrary LAN page. The caller still needs an 8-digit pairing code and a
+     * pinned TLS connection; CORS merely lets the first-party page read the response.
+     */
+    static String webOrigin(int tlsPort, String hostHeader, String origin) {
+        if (origin == null || hostHeader == null || tlsPort <= LAST_HTTP_PORT
+                || tlsPort > LAST_HTTP_PORT + PORT_OFFSET) return null;
+        String host = hostOf(hostHeader);
+        if (host.isEmpty()) return null;
+        String expected = "http://" + host + ":" + (tlsPort - PORT_OFFSET);
+        return expected.equalsIgnoreCase(origin) ? expected : null;
+    }
+
+    static String hostOf(String hostHeader) {
+        String value = hostHeader.trim();
+        if (value.startsWith("[")) {
+            int close = value.indexOf(']');
+            return close > 0 ? value.substring(0, close + 1) : "";
+        }
+        int colon = value.indexOf(':');
+        return colon > 0 ? value.substring(0, colon) : value;
     }
 
     static String action(List<String> values) {

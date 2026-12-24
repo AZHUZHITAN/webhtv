@@ -3,6 +3,7 @@ package com.fongmi.android.tv.server;
 import com.fongmi.android.tv.bean.Device;
 import com.fongmi.android.tv.server.process.Action;
 import com.fongmi.android.tv.server.process.LanPairingApi;
+import com.fongmi.android.tv.server.process.Manage;
 import com.fongmi.android.tv.server.proxy.BoundedAsyncRunner;
 
 import java.io.ByteArrayInputStream;
@@ -23,6 +24,7 @@ import fi.iki.elonen.NanoHTTPD;
 final class LanTlsServer extends NanoHTTPD {
     private final Action action = new Action();
     private final LanPairingApi pairing = new LanPairingApi();
+    private final Manage manage = new Manage();
     private final ScheduledThreadPoolExecutor deadlines = new ScheduledThreadPoolExecutor(1, task -> {
         Thread thread = new Thread(task, "LAN-TLS-Deadline");
         thread.setDaemon(true);
@@ -79,16 +81,31 @@ final class LanTlsServer extends NanoHTTPD {
 
     @Override public Response serve(IHTTPSession session) {
         Response response;
+        String origin = LanTlsPolicy.webOrigin(getListeningPort(),
+                LanActionGate.header(session.getHeaders(), "Host"),
+                LanActionGate.header(session.getHeaders(), "Origin"));
         try {
             String path = session.getUri();
-            if (LanTlsPolicy.PAIR_PATH.equals(path)) response = pairing.handle(session);
+            if (session.getMethod() == Method.OPTIONS) {
+                if (origin == null) return error(Response.Status.FORBIDDEN, "Origin not allowed");
+                response = NanoHTTPD.newFixedLengthResponse(Response.Status.NO_CONTENT, NanoHTTPD.MIME_PLAINTEXT, "");
+                response.addHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+                response.addHeader("Access-Control-Allow-Headers", "x-webhtv-device, x-webhtv-credential, content-type");
+                response.addHeader("Access-Control-Max-Age", "300");
+            } else if (LanTlsPolicy.PAIR_PATH.equals(path)) response = pairing.handle(session);
             else if (LanTlsPolicy.ACTION_PATH.equals(path)) response = handleAction(session);
+            else if (LanTlsPolicy.MANAGE_SYNC_PATH.equals(path)) response = handleManageSync(session);
             else if (LanTlsPolicy.INFO_PATH.equals(path)) response = info(session);
-            else response = error(Response.Status.NOT_FOUND, "Not found");
+            else if (LanTlsPolicy.FINGERPRINT_PATH.equals(path)) response = fingerprint(session);
+            else response = assets(session, path);
         } catch (IOException | ResponseException ignored) {
             response = error(Response.Status.BAD_REQUEST, "Invalid LAN request");
         } catch (RuntimeException ignored) {
             response = error(Response.Status.INTERNAL_ERROR, "LAN request failed");
+        }
+        if (origin != null) {
+            response.addHeader("Access-Control-Allow-Origin", origin);
+            response.addHeader("Vary", "Origin");
         }
         response.addHeader("Cache-Control", "no-store");
         response.closeConnection(true);
@@ -101,6 +118,27 @@ final class LanTlsServer extends NanoHTTPD {
         return Nano.ok(Device.identityUuid());
     }
 
+    private Response fingerprint(IHTTPSession session) {
+        if (session.getMethod() != Method.GET) return error(Response.Status.METHOD_NOT_ALLOWED, "GET required");
+        if (!session.getParameters().isEmpty() || !hasNoBody(session)) return error(Response.Status.BAD_REQUEST, "Invalid request");
+        return Nano.ok(fingerprint);
+    }
+
+    /** Serves the first-party web pages over TLS so the browser can accept this pin once and pair. */
+    private Response assets(IHTTPSession session, String path) {
+        if (session.getMethod() != Method.GET && session.getMethod() != Method.HEAD) {
+            return error(Response.Status.METHOD_NOT_ALLOWED, "GET required");
+        }
+        if (!session.getParameters().isEmpty() || !hasNoBody(session)) return error(Response.Status.BAD_REQUEST, "Invalid request");
+        if ("/".equals(path) || path.isEmpty()) path = "/index.html";
+        else if ("/m".equals(path) || "/m/".equals(path)) path = "/manage.html";
+        String asset = path.substring(1);
+        boolean allowed = asset.equals("index.html") || asset.equals("manage.html") || asset.equals("favicon.ico")
+                || asset.startsWith("css/") || asset.startsWith("js/");
+        if (!allowed || asset.contains("..") || asset.contains("\\")) return error(Response.Status.NOT_FOUND, "Not found");
+        return Nano.getAssets(asset);
+    }
+
     private Response handleAction(IHTTPSession session) throws IOException, ResponseException {
         if (session.getMethod() != Method.GET && session.getMethod() != Method.POST) {
             return error(Response.Status.METHOD_NOT_ALLOWED, "GET or POST required");
@@ -111,8 +149,24 @@ final class LanTlsServer extends NanoHTTPD {
         if (!verdict.allowed()) return verdict.status() == 400
                 ? error(Response.Status.BAD_REQUEST, "Unknown LAN action")
                 : error(Response.Status.FORBIDDEN, "LAN action denied");
-
         Map<String, String> files = new HashMap<>();
+        Response invalid = readBody(session, selected, files);
+        if (invalid != null) return invalid;
+        return action.dispatchAuthorized(session, selected, files);
+    }
+
+    /** The browser sync endpoint lives on the TLS port with the same sensitive-action authorization. */
+    private Response handleManageSync(IHTTPSession session) throws IOException, ResponseException {
+        if (session.getMethod() != Method.POST) return error(Response.Status.METHOD_NOT_ALLOWED, "POST required");
+        LanActionGate.Verdict verdict = action.authorize(session, "sync");
+        if (!verdict.allowed()) return error(Response.Status.FORBIDDEN, "LAN action denied");
+        Map<String, String> files = new HashMap<>();
+        Response invalid = readBody(session, "sync", files);
+        if (invalid != null) return invalid;
+        return manage.syncStart(session.getParms());
+    }
+
+    private Response readBody(IHTTPSession session, String selected, Map<String, String> files) throws IOException, ResponseException {
         if (session.getMethod() == Method.POST) {
             String value = session.getHeaders().get("content-length");
             if (value == null) return error(Response.Status.LENGTH_REQUIRED, "Content length required");
@@ -125,18 +179,17 @@ final class LanTlsServer extends NanoHTTPD {
                 if (!form && !multipart) return error(Response.Status.UNSUPPORTED_MEDIA_TYPE, "Unsupported LAN body");
                 long max = multipart || "sync".equals(selected) ? LanTlsPolicy.MULTIPART_LIMIT : LanTlsPolicy.FORM_LIMIT;
                 if (length > max) return error(Response.Status.PAYLOAD_TOO_LARGE, "LAN body too large");
-                if (multipart) {
-                    session.getHeaders().put("content-type", LanTlsPolicy.multipartWithUtf8(contentType));
-                }
+                if (multipart) session.getHeaders().put("content-type", LanTlsPolicy.multipartWithUtf8(contentType));
                 session.parseBody(files);
             }
         } else if (!hasNoBody(session)) {
             return error(Response.Status.BAD_REQUEST, "GET body not allowed");
         }
-        if (files.containsKey("do") || !LanTlsPolicy.sameAction(selected, session.getParameters().get("do"))) {
+        boolean actionPath = LanTlsPolicy.ACTION_PATH.equals(session.getUri());
+        if (files.containsKey("do") || (actionPath && !LanTlsPolicy.sameAction(selected, session.getParameters().get("do")))) {
             return error(Response.Status.BAD_REQUEST, "Invalid LAN action selector");
         }
-        return action.dispatchAuthorized(session, selected, files);
+        return null;
     }
 
     private static boolean hasNoBody(IHTTPSession session) {

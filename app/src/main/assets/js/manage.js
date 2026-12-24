@@ -44,6 +44,7 @@ let heartbeatTimer = null;
 let remoteHealthTimer = null;
 let remoteHealth = {};
 let remoteHealthPending = {};
+let devicesByIp = {};
 let fileSelection = new Set();
 let currentFiles = [];
 let devicePanelOpen = false;
@@ -159,7 +160,8 @@ function pingRemote(force = false, callback) {
                 checking: false,
                 time: Date.now(),
                 message: data.message || '',
-                name: device.name || ''
+                name: device.name || '',
+                uuid: device.uuid || ''
             };
             if (target === key && device.name && !targetName) targetName = device.name;
         })
@@ -182,6 +184,14 @@ function targetHealth(url = target) {
 function isRemoteOffline(url = target) {
     const state = targetHealth(url);
     return !!(state && state.ok === false && Date.now() - state.time < REMOTE_HEALTH_BLOCK_MS);
+}
+
+function targetUuid(url = target) {
+    const key = healthKey(url);
+    const state = remoteHealth[key];
+    if (state && state.uuid) return state.uuid;
+    const device = devicesByIp[key];
+    return device && device.uuid ? device.uuid : '';
 }
 
 function isRemoteRequest(url, data) {
@@ -272,6 +282,17 @@ function postJson(url, data, done, failText = t('保存失败')) {
 
 function postAction(url, data, done, failText = t('操作失败')) {
     if (blockOfflineRemote(url, data)) return;
+    if (url === '/manage/action') {
+        const payload = Object.assign({}, data);
+        const remoteTarget = payload.target || '';
+        delete payload.target;
+        showLoading();
+        LanSecure.request('/action', payload,
+            () => { hideLoading(); if (done) done(); },
+            msg => { hideLoading(); warnToast(msg || failText); },
+            remoteTarget || undefined);
+        return;
+    }
     showLoading();
     $.ajax({ url, type: 'post', data, timeout: REQUEST_TIMEOUT, cache: false })
         .done(done)
@@ -331,6 +352,8 @@ function scanDevices() {
 }
 
 function renderDevices(devices) {
+    devicesByIp = {};
+    devices.forEach(device => { if (device && device.ip) devicesByIp[healthKey(device.ip)] = device; });
     $('#deviceList').html(devices.map(device => {
         const active = target === device.ip ? ' active' : '';
         const state = targetHealth(device.ip);
@@ -1234,23 +1257,24 @@ function startSyncManage() {
         return;
     }
     showLoading();
-    $.ajax({
-        url: '/manage/sync/start',
-        type: 'post',
-        data: { device: target, mode: syncMode, options: JSON.stringify(options), paths: syncPaths.join('\n') },
-        timeout: SYNC_TIMEOUT,
-        cache: false
-    })
-        .done(res => {
-            let data = {};
-            try { data = parseJson(res); } catch (e) {}
-            const fileCount = Number(data.files || 0) + Number(data.loginFiles || 0);
-            const zipSize = Number(data.zipSize || 0) + Number(data.loginZipSize || 0);
-            const detail = fileCount ? ` · ${fileCount} ${t('个文件 ·')} ${formatFileSize(zipSize, false)}` : '';
-            warnToast((syncMode === 'push' ? t('推送完成') : t('拉取已完成')) + detail);
-        })
-        .fail((xhr, status) => warnToast(requestError(xhr, status, t('同步失败'))))
-        .always(hideLoading);
+    LanSecure.request('/manage/sync/start', {
+        device: target,
+        uuid: targetUuid(),
+        mode: syncMode,
+        options: JSON.stringify(options),
+        paths: syncPaths.join('\n')
+    }, res => {
+        hideLoading();
+        let data = {};
+        try { data = parseJson(res); } catch (e) {}
+        const fileCount = Number(data.files || 0) + Number(data.loginFiles || 0);
+        const zipSize = Number(data.zipSize || 0) + Number(data.loginZipSize || 0);
+        const detail = fileCount ? ` · ${fileCount} ${t('个文件 ·')} ${formatFileSize(zipSize, false)}` : '';
+        warnToast((syncMode === 'push' ? t('推送完成') : t('拉取已完成')) + detail);
+    }, msg => {
+        hideLoading();
+        warnToast(msg || t('同步失败'));
+    });
 }
 
 function loadCspManage(force = false) {
@@ -2550,8 +2574,15 @@ function renderSearchHint(text, loading) {
 function remotePush() {
     const url = $('#remotePushUrl').val().trim();
     if (!url) { warnToast(t('请输入播放地址')); return; }
-    const payload = mode === 'remote' ? { target, do: 'push', url } : { do: 'push', url };
     if (mode === 'remote' && !target) { ensureActionTarget(); return; }
+    if (LanSecure.isHttpsApkUrl(url)) {
+        showLoading();
+        LanSecure.pushApkUrl(url, mode === 'remote' ? target : null,
+            () => { hideLoading(); warnToast(t('APK 推送已发送')); },
+            msg => { hideLoading(); warnToast(msg || t('推送发送失败')); });
+        return;
+    }
+    const payload = mode === 'remote' ? { target, do: 'push', url } : { do: 'push', url };
     postAction('/manage/action', payload, () => warnToast(t('已发送推送')), t('推送发送失败'));
 }
 function ensureActionTarget() {
