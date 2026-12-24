@@ -69,6 +69,8 @@
                             <input id="setting_text" class="md-input" type="text" placeholder="配置" />
                         </div>
                     </div>
+                    <input type="file" id="setting_file_uploader" onchange="onSettingLocalFileSelected()" />
+                    <button onclick="chooseSettingLocalFile()" class="md-btn md-btn-tonal md-btn-full">選擇本地線路檔案</button>
                     <button onclick="setting()" class="md-btn md-btn-filled md-btn-full">確定</button>
                 </div>
             </div>

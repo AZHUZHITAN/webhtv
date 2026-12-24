@@ -402,7 +402,8 @@ body.manage-page.local-mode .remote-only {
 
 #file_uploader,
 #csp_file_uploader,
-#config_file_uploader { display: none; }
+#config_file_uploader,
+#setting_file_uploader { display: none; }
 
 /* ══ M3 Outlined Text Field ══ */
 .field-row {
@@ -3865,7 +3866,17 @@ body.manage-page {
     padding: 10px 0 4px;
 }
 
-.search-hint.loading { color: var(--md-primary); }
+.search-hint.loading { color: var(--md-primary); display: flex; align-items: center; gap: 8px; }
+.search-hint.loading::after {
+    content: "";
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+    border: 2px solid var(--md-primary);
+    border-top-color: transparent;
+    border-radius: 50%;
+    animation: md-spin 0.8s linear infinite;
+}
 
 .search-result { padding-bottom: 8px; }
 

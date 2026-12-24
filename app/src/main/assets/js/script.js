@@ -10,21 +10,97 @@ let warnToastTimer = null;
 let danmakuMode = 1;
 let danmakuSize = 25;
 let dialogClosing = false;
+let searchSeq = 0;
+let searchShown = 0;
+const SETTING_UPLOAD_DIR = 'WebHTV/Config';
 
 function search() {
     const word = $('#keyword').val().trim();
     if (!word) { warnToast('請輸入關鍵字'); return; }
-    renderSearchHint('搜尋中…', true);
+    const seq = ++searchSeq;
+    searchShown = 0;
     $('#searchResult').html('');
-    // 搜尋走只讀的 /api/search：/action 與 /manage/action 在明文 HTTP 下會被直接拒絕，
-    // 舊版把搜尋發到那裡，頁面表現為「點了沒反應」。
+    renderSearchHint('搜尋中…', true);
+    $('#loadingToast').show();
+    streamSearch(word, function (list, total) {
+        if (seq !== searchSeq) return;
+        if (list.length) {
+            $('#loadingToast').hide();
+            appendSearchItems(list);
+            searchShown += list.length;
+        }
+        renderSearchHint('已找到 ' + total + ' 條結果，持續搜尋中…', true);
+    }, function (res) {
+        if (seq !== searchSeq) return;
+        $('#loadingToast').hide();
+        const total = (res && res.total) || searchShown;
+        if (!total) renderSearchHint((res && res.msg) || '沒有搜尋到結果', false);
+        else renderSearchHint('找到 ' + total + ' 條結果', false);
+    }, function (msg) {
+        if (seq !== searchSeq) return;
+        $('#loadingToast').hide();
+        renderSearchHint(msg, false);
+    });
+}
+
+/**
+ * 與 App 內搜尋一致：站源逐個完成就立刻推送該批結果（NDJSON chunked），
+ * 前端邊收邊顯示，不必等全部站源逾時才一次性渲染。
+ */
+function streamSearch(word, onBatch, onDone, onFail) {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = setTimeout(function () { if (controller) controller.abort(); }, 45000);
+    if (typeof fetch === 'function' && controller && typeof ReadableStream !== 'undefined') {
+        fetch('/api/search', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+            body: new URLSearchParams({ word: word, stream: '1' }).toString(),
+            signal: controller.signal,
+            cache: 'no-store'
+        }).then(function (resp) {
+            if (!resp.ok || !resp.body || !resp.body.getReader) throw new Error('HTTP ' + resp.status);
+            const reader = resp.body.getReader();
+            const decoder = new TextDecoder('utf-8');
+            let buffer = '';
+            function handleLine(line) {
+                let data;
+                try { data = JSON.parse(line); } catch (e) { return; }
+                if (data.type === 'batch') onBatch(data.list || [], data.total || 0);
+                else if (data.type === 'done') onDone(data);
+                else if (data.type === 'error') onFail(data.msg || '搜尋失敗');
+            }
+            function pump() {
+                return reader.read().then(function (result) {
+                    if (result.done) {
+                        buffer += decoder.decode();
+                        if (buffer.trim()) handleLine(buffer.trim());
+                        return;
+                    }
+                    buffer += decoder.decode(result.value, { stream: true });
+                    let idx;
+                    while ((idx = buffer.indexOf('\n')) >= 0) {
+                        const line = buffer.slice(0, idx).trim();
+                        buffer = buffer.slice(idx + 1);
+                        if (line) handleLine(line);
+                    }
+                    return pump();
+                });
+            }
+            return pump();
+        }).catch(function () {
+            onFail('搜尋失敗，請稍後重試');
+        }).finally(function () { clearTimeout(timer); });
+        return controller;
+    }
+    clearTimeout(timer);
+    // 舊 WebView 不支援流式讀取時退回一次性 JSON。
     $.ajax({ url: '/api/search', type: 'post', data: { word }, timeout: 45000, cache: false })
         .done(function (res) {
-            renderSearchResult(res);
+            if (res && res.code < 0) onFail(res.msg || '搜尋失敗');
+            else onDone(res || {});
         })
-        .fail(function () {
-            renderSearchHint('搜尋失敗，請稍後重試', false);
-        });
+        .fail(function () { onFail('搜尋失敗，請稍後重試'); });
+    return null;
 }
 
 function openSearchResult(el) {
@@ -51,7 +127,13 @@ function renderSearchResult(res) {
     const list = (res && res.list) || [];
     if (res && res.code < 0) { renderSearchHint(res.msg || '搜尋失敗', false); return; }
     if (!list.length) { renderSearchHint((res && res.msg) || '沒有搜尋到結果', false); return; }
+    $('#searchResult').html('');
+    appendSearchItems(list);
     renderSearchHint('找到 ' + list.length + ' 條結果', false);
+}
+
+function appendSearchItems(list) {
+    if (!list || !list.length) return;
     const html = list.map(function (item) {
         const name = escHtml(item.vod_name || '');
         const remark = escHtml(item.vod_remarks || '');
@@ -68,7 +150,7 @@ function renderSearchResult(res) {
         </div>
         </div>`;
     }).join('');
-    $('#searchResult').html(html);
+    $('#searchResult').append(html);
 }
 
 function renderSearchHint(text, loading) {
@@ -81,6 +163,33 @@ function push() {
 
 function setting() {
     doAction('setting', { text: $('#setting_text').val(), name: $('#setting_name').val() });
+}
+
+function chooseSettingLocalFile() {
+    $('#setting_file_uploader').val('').click();
+}
+
+function onSettingLocalFileSelected() {
+    const input = $('#setting_file_uploader')[0];
+    const file = input && input.files ? input.files[0] : null;
+    if (!file) return;
+    const formData = new FormData();
+    formData.append('path', SETTING_UPLOAD_DIR);
+    formData.append('files-0', file);
+    $('#loadingToast').show();
+    $.ajax({
+        url: '/upload', type: 'post', data: formData,
+        processData: false, contentType: false, timeout: 60000, cache: false
+    }).done(function () {
+        $('#setting_text').val('file://' + SETTING_UPLOAD_DIR + '/' + file.name);
+        if (!$('#setting_name').val().trim()) $('#setting_name').val(file.name.replace(/\.[^.]+$/, ''));
+        warnToast('已選擇本地線路檔案');
+    }).fail(function () {
+        warnToast('上傳失敗，請稍後重試');
+    }).always(function () {
+        $('#loadingToast').hide();
+        $('#setting_file_uploader').val('');
+    });
 }
 
 function sendDanmaku() {

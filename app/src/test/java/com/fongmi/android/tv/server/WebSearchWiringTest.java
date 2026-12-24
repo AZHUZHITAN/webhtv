@@ -125,6 +125,43 @@ public class WebSearchWiringTest {
         }
     }
 
+    @Test
+    public void searchStreamsResultsAsEachSiteCompletes() throws Exception {
+        String search = read("main", "java", "com", "fongmi", "android", "tv", "server", "process", "WebSearch.java");
+        assertTrue(search.contains("\"1\".equals(params.get(\"stream\"))"));
+        assertTrue(search.contains("newChunkedResponse(Response.Status.OK, \"application/x-ndjson; charset=utf-8\", input)"));
+        assertTrue(search.contains("event.addProperty(\"type\", \"batch\")"));
+        assertTrue(search.contains("done.addProperty(\"type\", \"done\")"));
+
+        for (String js : new String[]{
+                read("main", "assets", "js", "script.js"),
+                read("main", "assets", "js", "manage.js")}) {
+            assertTrue(js.contains("function streamSearch(word, onBatch, onDone, onFail)"));
+            assertTrue(js.contains("new URLSearchParams({ word: word, stream: '1' })"));
+            assertTrue(js.contains("resp.body.getReader()"));
+            assertTrue(js.contains("function appendSearchItems(list)"));
+        }
+    }
+
+    @Test
+    public void homeSettingSupportsLocalLineFileAndSearchSpinner() throws Exception {
+        String html = read("main", "assets", "index.html");
+        assertTrue(html.contains("id=\"setting_file_uploader\""));
+        assertTrue(html.contains("chooseSettingLocalFile()"));
+        assertTrue(html.contains("id=\"loadingToast\""));
+
+        String js = read("main", "assets", "js", "script.js");
+        assertTrue(js.contains("function chooseSettingLocalFile()"));
+        assertTrue(js.contains("function onSettingLocalFileSelected()"));
+        assertTrue(js.contains("url: '/upload'"));
+        assertTrue(js.contains("$('#setting_text').val('file://' + SETTING_UPLOAD_DIR + '/' + file.name)"));
+        assertTrue(js.contains("$('#loadingToast').show();"));
+
+        String css = read("main", "assets", "css", "ui.css");
+        assertTrue(css.contains("#setting_file_uploader { display: none; }"));
+        assertTrue(css.contains(".search-hint.loading::after"));
+    }
+
     private static String read(String... parts) throws Exception {
         Path path = Path.of("src");
         for (String part : parts) path = path.resolve(part);

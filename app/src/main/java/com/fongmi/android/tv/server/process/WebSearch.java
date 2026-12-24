@@ -17,6 +17,8 @@ import com.github.catvod.utils.Trans;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
@@ -24,8 +26,10 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletionService;
 import java.util.concurrent.ExecutorCompletionService;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -55,6 +59,8 @@ public class WebSearch implements Process {
     static final String PATH = "/api/search";
     /** 搜索结果点击打开详情：只接受 {@link #PATH} 签出过的 token 与对应条目。 */
     static final String DETAIL_PATH = "/api/detail";
+    /** NDJSON 流式搜索结束标记（空行）。 */
+    private static final byte[] EOF = new byte[0];
     /** 与 App 内搜索一致：全部可搜索站源、同样的并发度与单次搜索超时，不再截断站点与条数。 */
     private static final long TIMEOUT_MS = Constant.TIMEOUT_SEARCH;
     private static final long TOKEN_TTL_MS = TimeUnit.MINUTES.toMillis(10);
@@ -73,10 +79,12 @@ public class WebSearch implements Process {
     @Override
     public Response doResponse(IHTTPSession session, String url, java.util.Map<String, String> files) {
         if (DETAIL_PATH.equals(url)) return openDetail(session);
-        String word = session.getParms() == null ? "" : session.getParms().get("word");
-        if (TextUtils.isEmpty(word)) word = session.getParms() == null ? "" : session.getParms().get("wd");
+        Map<String, String> params = session.getParms() == null ? Map.of() : session.getParms();
+        String word = params.get("word");
+        if (TextUtils.isEmpty(word)) word = params.get("wd");
         word = word == null ? "" : word.trim();
         if (word.isEmpty()) return json(error("请输入搜索关键词"));
+        if ("1".equals(params.get("stream"))) return streamSearch(word);
         try {
             return json(search(word));
         } catch (Exception e) {
@@ -203,6 +211,182 @@ public class WebSearch implements Process {
         out.add("list", list);
         if (merged.isEmpty()) out.addProperty("msg", "没有搜索到结果");
         return out;
+    }
+
+    /**
+     * NDJSON 流式搜索：与 App 内搜索一样并发请求全部站源，但某个站源一返回就立即把该批结果
+     * 以 chunked 响应推送给网页，前端边收边渲染，不必等所有站源（最长 30 秒）结束。
+     *
+     * <p>每行一个 JSON 事件：{@code start} / {@code batch} / {@code done} / {@code error}。
+     * 未带 {@code stream=1} 时仍走 {@link #search(String)} 的一次性 JSON，保持旧调用兼容。
+     */
+    private Response streamSearch(String word) {
+        List<Site> sites = searchableSites();
+        if (sites.isEmpty()) {
+            JsonObject out = new JsonObject();
+            out.addProperty("code", 0);
+            out.addProperty("word", word);
+            out.addProperty("sites", 0);
+            out.addProperty("total", 0);
+            out.addProperty("msg", "当前没有可搜索的站源");
+            out.addProperty("done", true);
+            return json(out);
+        }
+        BlockingQueue<byte[]> chunks = new LinkedBlockingQueue<>();
+        StreamInput input = new StreamInput(chunks);
+        Thread producer = new Thread(() -> emit(word, sites, chunks), "web-search-stream");
+        producer.setDaemon(true);
+        producer.start();
+        return NanoHTTPD.newChunkedResponse(Response.Status.OK, "application/x-ndjson; charset=utf-8", input);
+    }
+
+    private List<Site> searchableSites() {
+        List<Site> sites = new ArrayList<>();
+        for (Site site : VodConfig.get().getSites()) {
+            if (site == null || site.isEmpty() || !site.isSearchable()) continue;
+            sites.add(site);
+        }
+        return sites;
+    }
+
+    private void emit(String word, List<Site> sites, BlockingQueue<byte[]> chunks) {
+        ExecutorService pool = null;
+        try {
+            JsonObject start = new JsonObject();
+            start.addProperty("type", "start");
+            start.addProperty("word", word);
+            start.addProperty("sites", sites.size());
+            push(chunks, start);
+
+            String keyword = Trans.t2s(word);
+            pool = Task.newSearchExecutor(Setting.getSearchThread());
+            CompletionService<Result> completion = new ExecutorCompletionService<>(pool);
+            for (Site site : sites) {
+                completion.submit(() -> {
+                    try {
+                        return SiteApi.searchContent(site, keyword, false, "1");
+                    } catch (Exception e) {
+                        return Result.empty();
+                    }
+                });
+            }
+            int submitted = sites.size();
+            long deadline = System.currentTimeMillis() + TIMEOUT_MS;
+            int total = 0;
+            for (int i = 0; i < submitted; i++) {
+                long remaining = deadline - System.currentTimeMillis();
+                if (remaining <= 0) break;
+                Future<Result> future = completion.poll(remaining, TimeUnit.MILLISECONDS);
+                if (future == null) break;
+                JsonArray batch = new JsonArray();
+                try {
+                    Result result = future.get();
+                    if (result != null) {
+                        for (Vod vod : result.getList()) {
+                            if (vod == null) continue;
+                            batch.add(vodJson(vod));
+                            total++;
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+                if (batch.size() > 0) {
+                    JsonObject event = new JsonObject();
+                    event.addProperty("type", "batch");
+                    event.add("list", batch);
+                    event.addProperty("total", total);
+                    push(chunks, event);
+                }
+            }
+            JsonObject done = new JsonObject();
+            done.addProperty("type", "done");
+            done.addProperty("code", 0);
+            done.addProperty("word", word);
+            done.addProperty("sites", sites.size());
+            done.addProperty("total", total);
+            if (total == 0) done.addProperty("msg", "没有搜索到结果");
+            push(chunks, done);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Exception e) {
+            SpiderDebug.log("web-search", "stream failed error=%s", e.getMessage());
+            JsonObject err = new JsonObject();
+            err.addProperty("type", "error");
+            err.addProperty("code", -1);
+            err.addProperty("msg", "搜索失败：" + e.getMessage());
+            pushQuietly(chunks, err);
+        } finally {
+            if (pool != null) pool.shutdownNow();
+            chunks.offer(EOF);
+        }
+    }
+
+    private static void push(BlockingQueue<byte[]> chunks, JsonObject event) throws InterruptedException {
+        chunks.put((event.toString() + "\n").getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void pushQuietly(BlockingQueue<byte[]> chunks, JsonObject event) {
+        try {
+            push(chunks, event);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /** 每次 read 只交出一块（一行事件），让 NanoHTTPD 立刻 flush 该 chunk，不被缓冲合并。 */
+    private static class StreamInput extends InputStream {
+
+        private final BlockingQueue<byte[]> chunks;
+        private byte[] current;
+        private int offset;
+        private boolean closed;
+
+        StreamInput(BlockingQueue<byte[]> chunks) {
+            this.chunks = chunks;
+        }
+
+        @Override
+        public int read() throws IOException {
+            byte[] one = new byte[1];
+            int n = read(one, 0, 1);
+            return n < 0 ? -1 : one[0] & 0xff;
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            if (b == null) throw new NullPointerException();
+            if (off < 0 || len < 0 || len > b.length - off) throw new IndexOutOfBoundsException();
+            if (len == 0) return 0;
+            while (true) {
+                if (current == null || offset >= current.length) {
+                    if (closed) return -1;
+                    byte[] next;
+                    try {
+                        next = chunks.poll(45, TimeUnit.SECONDS);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        return -1;
+                    }
+                    if (next == null || next.length == 0) {
+                        closed = true;
+                        return -1;
+                    }
+                    current = next;
+                    offset = 0;
+                }
+                int n = Math.min(len, current.length - offset);
+                System.arraycopy(current, offset, b, off, n);
+                offset += n;
+                return n;
+            }
+        }
+
+        @Override
+        public void close() {
+            closed = true;
+            chunks.clear();
+            chunks.offer(EOF);
+        }
     }
 
     private JsonObject vodJson(Vod vod) {

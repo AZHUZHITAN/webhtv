@@ -43,12 +43,17 @@ def main():
     base_url = "https://github.com/AZHUZHITAN/webhtv/releases/download/" + tag
 
     for json_name, apk_name, channel, abi, label in TARGETS:
-        apk_path = os.path.join(APK_DIR, apk_name)
+        # 发布资产与清单下载地址带版本号，避免同名旧文件命中代理缓存或误装旧包。
+        # 优先读取带版本号的本地 APK，兼容旧的固定名构建产物。
+        apk_asset = "%s-%s.apk" % (os.path.splitext(apk_name)[0], args.version)
+        apk_path = os.path.join(APK_DIR, apk_asset)
+        if not os.path.isfile(apk_path):
+            apk_path = os.path.join(APK_DIR, apk_name)
         if not os.path.isfile(apk_path):
             raise SystemExit("缺少 APK：%s" % apk_path)
         size = os.path.getsize(apk_path)
         digest = sha256(apk_path)
-        url = base_url + "/" + apk_name
+        url = base_url + "/" + apk_asset
 
         path = os.path.join(RELEASE, json_name)
         with open(path, "r", encoding="utf-8") as f:
@@ -59,7 +64,7 @@ def main():
         data["code"] = args.code
         data["desc"] = "%s %s：%s" % (label, args.version, args.desc)
         data["notes"] = "\n".join(args.note)
-        data["apk"] = apk_name
+        data["apk"] = apk_asset
         data["size"] = size
         data["sha256"] = digest
         data["downloads"]["github"]["url"] = url
@@ -67,7 +72,7 @@ def main():
 
         packages = data.get("packages") or []
         if packages:
-            packages[0]["name"] = apk_name
+            packages[0]["name"] = apk_asset
             packages[0]["url"] = url
             packages[0]["size"] = size
             packages[0]["sha256"] = digest

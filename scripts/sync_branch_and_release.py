@@ -160,12 +160,15 @@ def main():
     # 避免与旧版本同名文件命中代理缓存，或被手机里旧下载文件覆盖安装。
     assets = []
     legacy_names = set()
-    for local_apk, manifest in [
+    for base_apk, manifest in [
         ("Release/apk/leanback-armeabi_v7a.apk", "Release/leanback-armeabi_v7a.json"),
         ("Release/apk/mobile-arm64_v8a.apk", "Release/mobile-arm64_v8a.json"),
     ]:
         meta = json.load(open(os.path.join(ROOT, manifest), encoding="utf-8"))
-        apk_name = meta.get("apk") or os.path.basename(local_apk)
+        apk_name = meta.get("apk") or os.path.basename(base_apk)
+        local_apk = "Release/apk/" + apk_name
+        if not os.path.isfile(os.path.join(ROOT, local_apk)):
+            local_apk = base_apk
         assets.append((local_apk, apk_name))
         if apk_name != os.path.basename(local_apk):
             legacy_names.add(os.path.basename(local_apk))

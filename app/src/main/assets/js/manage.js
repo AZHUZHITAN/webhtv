@@ -2365,18 +2365,93 @@ function remoteSearch() {
     searchLocal(word);
 }
 
+let searchSeq = 0;
+let searchShown = 0;
+
 function searchLocal(word) {
+    const seq = ++searchSeq;
+    searchShown = 0;
+    let loading = true;
+    const releaseLoading = () => { if (loading) { loading = false; hideLoading(); } };
     $('#searchResult').html('');
     renderSearchHint('搜索中…', true);
     showLoading();
+    streamSearch(word, function (list, total) {
+        if (seq !== searchSeq) return;
+        if (list.length) {
+            releaseLoading();
+            appendSearchItems(list);
+            searchShown += list.length;
+        }
+        renderSearchHint('已找到 ' + total + ' 条结果，持续搜索中…', true);
+    }, function (res) {
+        if (seq !== searchSeq) return;
+        releaseLoading();
+        const total = (res && res.total) || searchShown;
+        if (!total) renderSearchHint((res && res.msg) || '没有搜索到结果', false);
+        else renderSearchHint('找到 ' + total + ' 条结果', false);
+    }, function (msg) {
+        if (seq !== searchSeq) return;
+        releaseLoading();
+        renderSearchHint(msg, false);
+    });
+}
+
+/** NDJSON 流式搜索：任一站源完成即追加该批结果，无需等待全部站源超时。 */
+function streamSearch(word, onBatch, onDone, onFail) {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = setTimeout(function () { if (controller) controller.abort(); }, 45000);
+    if (typeof fetch === 'function' && controller && typeof ReadableStream !== 'undefined') {
+        fetch('/api/search', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+            body: new URLSearchParams({ word: word, stream: '1' }).toString(),
+            signal: controller.signal,
+            cache: 'no-store'
+        }).then(function (resp) {
+            if (!resp.ok || !resp.body || !resp.body.getReader) throw new Error('HTTP ' + resp.status);
+            const reader = resp.body.getReader();
+            const decoder = new TextDecoder('utf-8');
+            let buffer = '';
+            function handleLine(line) {
+                let data;
+                try { data = JSON.parse(line); } catch (e) { return; }
+                if (data.type === 'batch') onBatch(data.list || [], data.total || 0);
+                else if (data.type === 'done') onDone(data);
+                else if (data.type === 'error') onFail(data.msg || '搜索失败');
+            }
+            function pump() {
+                return reader.read().then(function (result) {
+                    if (result.done) {
+                        buffer += decoder.decode();
+                        if (buffer.trim()) handleLine(buffer.trim());
+                        return;
+                    }
+                    buffer += decoder.decode(result.value, { stream: true });
+                    let idx;
+                    while ((idx = buffer.indexOf('\n')) >= 0) {
+                        const line = buffer.slice(0, idx).trim();
+                        buffer = buffer.slice(idx + 1);
+                        if (line) handleLine(line);
+                    }
+                    return pump();
+                });
+            }
+            return pump();
+        }).catch(function () {
+            onFail('搜索失败：请稍后重试');
+        }).finally(function () { clearTimeout(timer); });
+        return controller;
+    }
+    clearTimeout(timer);
+    // 旧 WebView 不支持流式读取时退回一次性 JSON。
     $.ajax({ url: '/api/search', type: 'post', data: { word }, timeout: 45000, cache: false })
         .done(function (res) {
-            renderSearchResult(res);
+            if (res && res.code < 0) onFail(res.msg || '搜索失败');
+            else onDone(res || {});
         })
-        .fail(function (xhr, status) {
-            renderSearchHint('搜索失败：' + requestError(xhr, status, '请稍后重试'), false);
-        })
-        .always(hideLoading);
+        .fail(function (xhr, status) { onFail('搜索失败：' + requestError(xhr, status, '请稍后重试')); });
+    return null;
 }
 
 function openSearchResult(el) {
@@ -2403,7 +2478,13 @@ function renderSearchResult(res) {
     const list = (res && res.list) || [];
     if (res && res.code < 0) { renderSearchHint(res.msg || '搜索失败', false); return; }
     if (!list.length) { renderSearchHint((res && res.msg) || '没有搜索到结果', false); return; }
+    $('#searchResult').html('');
+    appendSearchItems(list);
     renderSearchHint('找到 ' + list.length + ' 条结果', false);
+}
+
+function appendSearchItems(list) {
+    if (!list || !list.length) return;
     const html = list.map(function (item) {
         const name = escHtml(item.vod_name || '');
         const remark = escHtml(item.vod_remarks || '');
@@ -2420,7 +2501,7 @@ function renderSearchResult(res) {
         </div>
         </div>`;
     }).join('');
-    $('#searchResult').html(html);
+    $('#searchResult').append(html);
 }
 
 function renderSearchHint(text, loading) {
