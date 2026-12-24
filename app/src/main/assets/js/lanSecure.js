@@ -74,12 +74,14 @@
             </div>
             <div class="md-dialog-actions">
                 <button id="lanSecureCancel" class="md-dialog-btn" type="button" data-i18n="取消">取消</button>
+                <button id="lanSecureRetry" class="md-dialog-btn" type="button" data-i18n="重新检测证书">重新检测证书</button>
                 <button id="lanSecureSubmit" class="md-dialog-btn" type="button" data-i18n="确定">确定</button>
             </div>
         </div>`;
         document.body.appendChild(overlay);
         if (global.I18N) global.I18N.apply(overlay);
         document.getElementById('lanSecureCancel').onclick = () => cancelPair();
+        document.getElementById('lanSecureRetry').onclick = () => retryProbe();
         document.getElementById('lanSecureSubmit').onclick = () => submitPair();
         document.getElementById('lanSecureCode').addEventListener('keydown', e => {
             if (e.key === 'Enter') { e.preventDefault(); submitPair(); }
@@ -89,7 +91,30 @@
 
     function openSecureLink(base) {
         const url = secureBase(base) + '/lan/fingerprint';
-        return `<a href="${url}" target="_blank" rel="noopener" style="color:var(--md-primary);text-decoration:underline">${t('打开安全通道并信任证书')}</a>`;
+        return `<a href="${url}" target="_blank" rel="noopener" style="color:var(--md-primary);text-decoration:underline">${t('打开安全通道并信任证书')}</a>`
+            + `<div class="picker-path" style="word-break:break-all;user-select:text">${url}</div>`;
+    }
+
+    function probePair(base) {
+        const fp = document.getElementById('lanSecureFingerprint');
+        const error = document.getElementById('lanSecureError');
+        if (!fp) return;
+        fp.textContent = t('正在读取设备证书指纹…');
+        fetch(base + '/lan/fingerprint', { cache: 'no-store' })
+            .then(r => r.ok ? r.text() : Promise.reject(new Error('fingerprint')))
+            .then(value => {
+                if (active && active.base === base) {
+                    fp.textContent = t('证书指纹') + '：' + value.replace(/(.{4})/g, '$1 ').trim();
+                    if (error) error.textContent = t('证书已信任，请输入 8 位配对码');
+                }
+            })
+            .catch(() => {
+                if (active && active.base === base) fp.textContent = t('无法读取证书指纹，请先打开安全通道并信任证书');
+            });
+    }
+
+    function retryProbe() {
+        if (active) probePair(active.base);
     }
 
     function showPair(base, uuid, message, onReady, onFail) {
@@ -108,14 +133,7 @@
         fp.textContent = t('正在读取设备证书指纹…');
         code.value = '';
         submit.disabled = false;
-        fetch(base + '/lan/fingerprint', { cache: 'no-store' })
-            .then(r => r.ok ? r.text() : Promise.reject(new Error('fingerprint')))
-            .then(value => {
-                if (active && active.base === base) fp.textContent = t('证书指纹') + '：' + value.replace(/(.{4})/g, '$1 ').trim();
-            })
-            .catch(() => {
-                if (active && active.base === base) fp.textContent = t('无法读取证书指纹，请先打开安全通道并信任证书');
-            });
+        probePair(base);
         code.focus();
     }
 

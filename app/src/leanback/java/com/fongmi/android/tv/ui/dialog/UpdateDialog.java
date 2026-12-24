@@ -98,6 +98,7 @@ public class UpdateDialog extends BaseAlertDialog {
         binding.stableConfirm.setOnClickListener(view -> update(Update.CHANNEL_STABLE, view));
         binding.betaConfirm.setOnClickListener(view -> update(Update.CHANNEL_BETA, view));
         binding.cancel.setOnClickListener(this::action);
+        binding.cancel.setOnKeyListener((view, keyCode, event) -> onScrollKey(keyCode, event));
     }
 
     @Override
@@ -245,6 +246,15 @@ public class UpdateDialog extends BaseAlertDialog {
             update(channel, view);
             return true;
         }
+        return onScrollKey(keyCode, event);
+    }
+
+    /**
+     * 更新说明滚动：卡片聚焦时由 onItemKey 调用；下载开始后卡片被禁用、焦点落在「取消」按钮，
+     * 由该按钮的 OnKeyListener 继续提供上下/翻页滚动，避免更新内容无法浏览。
+     */
+    private boolean onScrollKey(int keyCode, KeyEvent event) {
+        if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
         boolean page = keyCode == KeyEvent.KEYCODE_PAGE_UP || keyCode == KeyEvent.KEYCODE_PAGE_DOWN;
         if (keyCode != KeyEvent.KEYCODE_DPAD_UP && keyCode != KeyEvent.KEYCODE_DPAD_DOWN && !page) return false;
         int direction = (keyCode == KeyEvent.KEYCODE_DPAD_DOWN || keyCode == KeyEvent.KEYCODE_PAGE_DOWN) ? 1 : -1;
@@ -378,6 +388,8 @@ public class UpdateDialog extends BaseAlertDialog {
         if (!indeterminate) binding.progress.setProgress(value);
         binding.progressText.setText(getProgressText(indeterminate, value, bytes, total, speed, elapsed));
         binding.cancel.setText(R.string.update_cancel);
+        // 卡片已禁用，焦点留在取消按钮上，避免 nextFocusUp 指向禁用卡片导致焦点跳出弹窗。
+        binding.cancel.setNextFocusUpId(R.id.cancel);
         // 全屏 + listScroll 带 weight，progressPanel 由 VISIBLE 引起的高度变化由 LinearLayout
         // 自行吸收，不再需要探测面板高度后重设窗口——那套逻辑还会因文案逐秒变长变短而抖动。
         if (requestFocus) binding.cancel.requestFocus();

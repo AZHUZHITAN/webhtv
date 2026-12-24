@@ -1782,6 +1782,16 @@ body.manage-page {
     padding-top: 8px;
 }
 
+.target-strip .device-manual {
+    grid-column: 1 / -1;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding-top: 4px;
+}
+
+.target-strip .device-manual .md-input { flex: 1; min-width: 0; }
+
 .manage-page .device-item {
     position: relative;
     display: grid;

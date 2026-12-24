@@ -154,6 +154,8 @@ public class Manage implements Process {
     }
 
     private Response devices(Map<String, String> params) {
+        String add = params.get("add");
+        if (!TextUtils.isEmpty(add)) probeDevice(add);
         if (bool(params.get("scan"), false)) {
             probeSavedDevices();
             startDeviceScan();
@@ -179,24 +181,29 @@ public class Manage implements Process {
         } catch (RuntimeException ignored) {
             return;
         }
-        okhttp3.OkHttpClient client = OkHttp.client(250);
         int checked = 0;
         for (Device device : saved) {
             if (!device.isApp() || Device.get().equals(device) || checked >= 8) continue;
             checked++;
-            String url = device.getIp() == null ? "" : device.getIp().trim();
-            if (url.isEmpty()) continue;
-            if (!url.startsWith("http://") && !url.startsWith("https://")) url = "http://" + url + ":9978";
-            try (okhttp3.Response response = client.newCall(new Request.Builder().url(url + "/device").build()).execute()) {
-                ResponseBody body = response.body();
-                if (!response.isSuccessful() || body == null) continue;
-                Device found = Device.objectFrom(body.string());
-                if (found != null && !Device.get().equals(found)) {
-                    found.setIp(url);
-                    found.save();
-                }
-            } catch (Exception ignored) {
-            }
+            probeDevice(device.getIp());
+        }
+    }
+
+    /** 探测单个设备地址（裸 IP 自动补 9978 端口），成功则保存到设备表；不删除离线设备。 */
+    private boolean probeDevice(String raw) {
+        String url = raw == null ? "" : raw.trim();
+        if (url.isEmpty()) return false;
+        if (!url.startsWith("http://") && !url.startsWith("https://")) url = "http://" + url + ":9978";
+        try (okhttp3.Response response = OkHttp.client(400).newCall(new Request.Builder().url(url.replaceAll("/+$", "") + "/device").build()).execute()) {
+            ResponseBody body = response.body();
+            if (!response.isSuccessful() || body == null) return false;
+            Device found = Device.objectFrom(body.string());
+            if (found == null || Device.get().equals(found)) return false;
+            found.setIp(url.replaceAll("/+$", ""));
+            found.save();
+            return true;
+        } catch (Exception ignored) {
+            return false;
         }
     }
 

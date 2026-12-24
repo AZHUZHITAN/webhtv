@@ -52,6 +52,10 @@
                 <button class="md-btn md-btn-tonal md-btn-compact" onclick="scanDevices()" type="button" data-i18n="发现">发现</button>
             </div>
             <div id="deviceList" class="device-list"></div>
+            <div id="deviceManual" class="device-manual" style="display:none">
+                <input id="deviceManualInput" class="md-input" type="text" placeholder="设备 IP 或 http://IP:9978" data-i18n-placeholder="设备 IP 或 http://IP:9978" />
+                <button class="md-btn md-btn-tonal md-btn-compact" onclick="addDevice()" type="button" data-i18n="添加设备">添加设备</button>
+            </div>
         </section>
 
         <main class="manage-body">

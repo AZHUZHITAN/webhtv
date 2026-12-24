@@ -407,6 +407,18 @@ function scanDevices() {
     loadDevices(true);
 }
 
+function addDevice() {
+    const input = document.getElementById('deviceManualInput');
+    const value = input ? input.value.trim() : '';
+    if (!value) { warnToast(t('请输入设备 IP 或地址')); return; }
+    cancelDeviceScanPoll();
+    postJson('/manage/devices', { add: value }, data => {
+        if (input) input.value = '';
+        renderDevices(data.devices || []);
+        warnToast((data.devices || []).length ? t('已添加设备') : t('未找到设备，请检查地址与局域网控制授权'));
+    }, t('添加设备失败'));
+}
+
 let lastDeviceSignature = '';
 
 function renderDevices(devices) {
@@ -448,6 +460,7 @@ function updateRemotePicker() {
     const visible = mode === 'remote' || currentView === 'sync';
     $('#remotePicker').css('display', visible ? 'grid' : 'none');
     $('#deviceList').toggle(visible && devicePanelOpen);
+    $('#deviceManual').toggle(visible && devicePanelOpen);
     $('#changeDeviceBtn').text(devicePanelOpen ? t('收起列表') : t('选择设备'));
     updateTargetText();
 }
