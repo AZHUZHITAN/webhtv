@@ -1,8 +1,11 @@
 package com.fongmi.android.tv.ui.dialog;
 
 import android.content.Context;
+import android.graphics.Rect;
+import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AlertDialog;
@@ -21,6 +24,7 @@ import com.fongmi.android.tv.server.LanPeers;
 import com.fongmi.android.tv.server.Server;
 import com.fongmi.android.tv.theme.WebHtvAlertDialogBuilder;
 import com.fongmi.android.tv.utils.Notify;
+import com.fongmi.android.tv.utils.ResUtil;
 import com.fongmi.android.tv.utils.Task;
 import com.fongmi.android.tv.utils.Util;
 import com.google.android.material.button.MaterialButton;
@@ -98,6 +102,13 @@ public final class LanPairingDialog {
         MaterialButton revokeAll = binding.revokeAll;
         AlertDialog dialog = builder.setTitle(R.string.lan_pairing_entry).setView(binding.getRoot())
                 .setNegativeButton(android.R.string.cancel, null).create();
+        ScrollView scroll = (ScrollView) binding.getRoot();
+        View.OnKeyListener dpadScroll = (v, keyCode, event) -> dpadScroll(scroll, v, keyCode, event);
+        enabled.setOnKeyListener(dpadScroll);
+        writes.setOnKeyListener(dpadScroll);
+        generate.setOnKeyListener(dpadScroll);
+        devices.setOnKeyListener(dpadScroll);
+        revokeAll.setOnKeyListener(dpadScroll);
         boolean leanback = Util.isLeanback();
         dialog.setOnShowListener(ignored -> {
             if (!leanback) return;
@@ -151,6 +162,8 @@ public final class LanPairingDialog {
                             digest.setText(context.getString(R.string.lan_pairing_fingerprint, LanRemotePairDialog.grouped(current.fingerprint)));
                             code.setVisibility(View.VISIBLE);
                             digest.setVisibility(View.VISIBLE);
+                            // 配对码/指纹不在焦点链上：出现后主动滚到可见区，避免被弹窗裁切。
+                            scroll.post(() -> scroll.smoothScrollBy(0, ResUtil.dp2px(140)));
                         } else if (outcome.preparing) status.setText(R.string.lan_pairing_preparing);
                         if (outcome.revoked > 0) Notify.show(context.getString(R.string.lan_pairing_revoked, outcome.revoked));
                     });
@@ -244,6 +257,29 @@ public final class LanPairingDialog {
 
     private static WebHtvAlertDialogBuilder builder(Context context) {
         return new WebHtvAlertDialogBuilder(context, R.style.ThemeOverlay_WebHTV_Dialog);
+    }
+
+    /**
+     * 遥控上下键：目标控件已在可视区内才交给系统焦点导航；否则滚动 ScrollView。
+     * 配对码/指纹文本不可聚焦，弹窗内容超出一屏时若不做该拦截，遥控永远滚不到它们。
+     */
+    private static boolean dpadScroll(ScrollView scroll, View focused, int keyCode, KeyEvent event) {
+        if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+        int direction = keyCode == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : keyCode == KeyEvent.KEYCODE_DPAD_UP ? -1 : 0;
+        if (direction == 0) return false;
+        int nextId = direction > 0 ? focused.getNextFocusDownId() : focused.getNextFocusUpId();
+        View next = nextId != View.NO_ID && nextId != focused.getId() ? scroll.findViewById(nextId) : null;
+        if (next != null && visibleInViewport(scroll, next)) return false;
+        if (!scroll.canScrollVertically(direction)) return false;
+        scroll.smoothScrollBy(0, direction * ResUtil.dp2px(90));
+        return true;
+    }
+
+    private static boolean visibleInViewport(ScrollView scroll, View view) {
+        Rect rect = new Rect();
+        view.getDrawingRect(rect);
+        scroll.offsetDescendantRectToMyCoords(view, rect);
+        return rect.top >= 0 && rect.bottom <= scroll.getHeight();
     }
 
     /**

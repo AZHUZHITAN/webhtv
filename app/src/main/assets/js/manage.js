@@ -109,6 +109,13 @@ function heartbeat(close = false) {
 
 function renderServiceStatus(data) {
     const running = !!(data && data.running && data.serverRunning !== false);
+    const next = !running ? 'off' : data.backgroundSettingsNeeded != null ? (data.backgroundSettingsNeeded ? 'warn' : 'ok') : 'ok';
+    const prev = $('#serviceStatus').data('state');
+    if (prev === next && $('#serviceStatus').text() !== t('连接异常')) {
+        $('#backgroundGuideText').text(data && data.backgroundGuide ? data.backgroundGuide : t('App 进入后台后可能断开连接，请允许后台高耗电或后台运行。'));
+        return;
+    }
+    $('#serviceStatus').data('state', next);
     const optimized = !!(data && (data.backgroundSettingsNeeded != null ? data.backgroundSettingsNeeded : data.batteryOptimized));
     const missingLock = !!(data && running && (!data.wakeLock || !data.wifiLock));
     const text = !running ? t('页面已关闭') : optimized ? t('后台设置') : missingLock ? t('保活异常') : t('页面运行中');
@@ -245,8 +252,22 @@ function openBackgroundSettings() {
     }, t('后台设置打开失败'));
 }
 
-function showLoading() { loadingCount++; $('#loadingToast').show(); }
-function hideLoading() { loadingCount = Math.max(0, loadingCount - 1); if (loadingCount === 0) $('#loadingToast').hide(); }
+let loadingHideTimer = null;
+
+function showLoading() {
+    loadingCount++;
+    if (loadingHideTimer) { clearTimeout(loadingHideTimer); loadingHideTimer = null; }
+    $('#loadingToast').show();
+}
+
+function hideLoading() {
+    loadingCount = Math.max(0, loadingCount - 1);
+    if (loadingCount > 0) return;
+    // 延迟隐藏并允许被下一次 showLoading 取消：连续请求（轮询/配对重试）期间
+    // 全屏半透明遮罩不再每秒闪烁一次。
+    if (loadingHideTimer) clearTimeout(loadingHideTimer);
+    loadingHideTimer = setTimeout(() => { loadingHideTimer = null; if (loadingCount <= 0) $('#loadingToast').hide(); }, 250);
+}
 
 function requestError(xhr, status, fallback) {
     if (status === 'timeout') return t('请求超时，请确认 App 仍在前台或设备未被系统限制后台运行');
@@ -366,8 +387,8 @@ function loadDevices(scan = false) {
         deviceScanPolls++;
         const stillScanning = !!data.scanning;
         // 服务端扫描是异步的：扫描中每秒刷新一次；结束信号到达后再多刷两轮，
-        // 覆盖剩余端口的扫描结果，避免原来 2.6 秒后停止刷新导致列表一直为空。
-        if (stillScanning || deviceScanPolls <= 3) {
+        // 覆盖剩余端口的扫描结果；总轮询封顶 15 次，扫描状态异常时不无限刷新。
+        if ((stillScanning || deviceScanPolls <= 3) && deviceScanPolls < 15) {
             if (deviceScanTimer) clearTimeout(deviceScanTimer);
             deviceScanTimer = setTimeout(pollDeviceScan, 1000);
         } else {

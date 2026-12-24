@@ -3123,4 +3123,9 @@
     <string name="following_calendar_notice_filtered">「%1$s」不在目前篩選（%2$s）下，篩選已保留。</string>
     <string name="following_calendar_day_desc">%1$s，%2$d 集</string>
     <string name="detail_search">快搜「<xliff:g name="name">%s</xliff:g>」</string>
+    <string name="update_install_submitted">更新套件已送交系統安裝，請在彈出的確認介面完成安裝。</string>
+    <string name="update_install_canceled">已取消安裝，目前版本保持不變。</string>
+    <string name="update_install_failed">安裝未完成：%1$s。若系統攔截安裝（純淨模式/安裝鎖），請允許本應用安裝後重試。</string>
+    <string name="update_install_blocked">被系統安裝器攔截</string>
+
 </resources>

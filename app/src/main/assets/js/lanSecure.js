@@ -10,6 +10,7 @@
     const CRED_PREFIX = 'webhtv_lan_cred_';
     let active = null;
     let overlay = null;
+    let ensurePending = false;
 
     function t(key) { return global.t ? global.t(key) : key; }
 
@@ -121,6 +122,7 @@
     function cancelPair() {
         const current = active;
         active = null;
+        ensurePending = false;
         if (overlay) overlay.style.display = 'none';
         if (current && current.onFail) current.onFail(t('已取消安全通道配对'));
     }
@@ -169,9 +171,15 @@
     }
 
     function ensurePaired(base, targetBase, onReady, onFail, forcePair) {
+        // 并发去重：配对弹窗已打开或探测进行中时忽略新的触发，
+        // 避免多个请求同时弹配对框/反复重建导致的界面闪烁。
+        if (active || ensurePending) return;
         const secure = secureBase(targetBase) || secureBase(base);
         if (!secure) { onFail(t('当前页面不支持安全通道')); return; }
+        ensurePending = true;
+        const release = () => { ensurePending = false; };
         fetch(secure + '/lan/info', { cache: 'no-store' }).then(readText).then(res => {
+            release();
             if (res.status !== 200 || !/^[A-Za-z0-9_-]{1,128}$/.test(res.body.trim())) {
                 showPair(secure, '', t('无法连接安全通道，请先打开上方链接并信任证书'), onReady, onFail);
                 return;
@@ -181,6 +189,7 @@
             if (saved) { onReady(uuid, saved.credential, secure); return; }
             showPair(secure, uuid, '', onReady, onFail);
         }).catch(() => {
+            release();
             showPair(secure, '', t('无法连接安全通道，请先打开上方链接并信任证书'), onReady, onFail);
         });
     }

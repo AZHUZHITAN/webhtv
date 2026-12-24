@@ -24,6 +24,7 @@ import com.fongmi.android.tv.utils.Github;
 import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.ResUtil;
 import com.fongmi.android.tv.utils.Task;
+import com.fongmi.android.tv.update.ApkInstaller;
 import com.fongmi.android.tv.update.UpdateCheckFrequency;
 import com.fongmi.android.tv.update.HttpUpdateTransfer;
 import com.fongmi.android.tv.update.OciArtifact;
@@ -605,7 +606,9 @@ public class Updater implements UpdateTransfer.Callback, UpdateListener {
                     return;
                 }
                 routes = null;
-                FileUtil.openFile(file);
+                // 经 PackageInstaller 会话安装并回传系统状态：纯净模式拦截、用户取消、
+                // 失败原因都会明确反馈，替代原先无回执的 ACTION_VIEW 兼容路径。
+                ApkInstaller.install(file);
                 dismiss();
             });
         });

@@ -3220,4 +3220,9 @@
     <string name="following_calendar_notice_filtered">“%1$s”不在当前筛选（%2$s）下，筛选已保留。</string>
     <string name="following_calendar_day_desc">%1$s，%2$d 集</string>
     <string name="detail_search">快搜“<xliff:g name="name">%s</xliff:g>”</string>
+    <string name="update_install_submitted">更新包已提交系统安装，请在弹出的确认界面完成安装。</string>
+    <string name="update_install_canceled">已取消安装，当前版本保持不变。</string>
+    <string name="update_install_failed">安装未完成：%1$s。若系统拦截安装（纯净模式/安装锁），请允许本应用安装后重试。</string>
+    <string name="update_install_blocked">被系统安装器拦截</string>
+
 </resources>
