@@ -83,7 +83,7 @@ public class Manage implements Process {
             if (url.equals("/manage/background/settings")) return backgroundSettings(session);
             if (url.equals("/manage/devices")) return devices(session.getParms());
             if (url.equals("/manage/remote/ping")) return remotePing(session.getParms());
-            if (url.equals("/manage/action")) return action(session);
+            if (url.equals("/manage/action")) return action(session, files);
             if (url.equals("/manage/remote/file")) return remoteFile(session.getParms());
             if (url.equals("/manage/remote/archive")) return remoteArchive(session.getParms());
             if (url.equals("/manage/remote/upload")) return remoteUpload(session.getParms(), files);
@@ -276,22 +276,12 @@ public class Manage implements Process {
         }
     }
 
-    private Response action(IHTTPSession session) throws IOException {
+    private Response action(IHTTPSession session, Map<String, String> files) throws IOException {
         Response forwarded = forwardTo(session, "/action");
         if (forwarded != null) return forwarded;
-        Map<String, String> params = session.getParms();
-        String action = params.get("do");
-        if ("search".equals(action)) {
-            String word = params.get("word");
-            if (!TextUtils.isEmpty(word)) ServerEvent.search(word);
-            return Nano.ok();
-        }
-        if ("push".equals(action)) {
-            String playUrl = params.get("url");
-            if (!TextUtils.isEmpty(playUrl)) ServerEvent.push(playUrl);
-            return Nano.ok();
-        }
-        return Nano.ok();
+        // 本机动作与官方 /action 完全一致（含 apk_url、setting、refresh 等），
+        // 不再是只识别 search/push 的残缺实现。
+        return new Action().doResponse(session, "/action", files);
     }
 
     private Response remoteFile(Map<String, String> params) throws IOException {
@@ -708,14 +698,11 @@ public class Manage implements Process {
             if (!pull && options.isMpvConfig()) mpvArchive = MpvConfigSync.createArchive();
             if (!pull && options.isLoginState()) loginArchive = LoginStateSync.createArchive();
             RequestBody body = buildSyncBody(pull, options, archive, mpvArchive, loginArchive);
-            String targetUuid = params.get("uuid");
-            if (TextUtils.isEmpty(targetUuid) || !com.fongmi.android.tv.server.LanClient.paired(targetUuid)) {
-                return Nano.error(Status.FORBIDDEN, "Reciprocal LAN pairing required");
-            }
+            // 与官方 Silent1566/webhtv 一致：网页同步直接以明文 HTTP 对上目标设备 /action，
+            // 不要求 App 对 App 的 TLS 配对（网页端已恢复官方无配对方案）。
             String remote = device.replaceAll("/+$", "") + "/action?do=sync&mode=" + (pull ? "2" : "1") + "&type=backup";
             SpiderDebug.log("sync", "manage start direction=%s device=%s options=%s archive=%s", pull ? "pull" : "push", device, options, archive == null ? "none" : archive.getFile().getAbsolutePath());
-            okhttp3.Call call = com.fongmi.android.tv.server.LanClient.newCall(OkHttp.client(Constant.TIMEOUT_SYNC_TRANSFER), remote, targetUuid, body);
-            try (okhttp3.Response response = call.execute()) {
+            try (okhttp3.Response response = OkHttp.client(Constant.TIMEOUT_SYNC_TRANSFER).newCall(new Request.Builder().url(remote).post(body).build()).execute()) {
                 if (!response.isSuccessful()) {
                     ResponseBody responseBody = response.body();
                     String text = responseBody == null ? response.message() : responseBody.string();

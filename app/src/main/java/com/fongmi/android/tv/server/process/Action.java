@@ -69,7 +69,12 @@ public class Action implements Process {
 
     @Override
     public Response doResponse(IHTTPSession session, String url, Map<String, String> files) {
-        return Nano.error(Response.Status.FORBIDDEN, "Secure LAN transport required");
+        // 与官方 Silent1566/webhtv 一致：局域网 HTTP 网页直接执行动作，不再要求浏览器
+        // 走自签 TLS 证书/配对码。App 对 App 的受控 TLS 通道仍走 dispatchAuthorized 鉴权。
+        Map<String, String> params = session.getParms();
+        String param = params.get("do");
+        SpiderDebug.log("action", "do=%s params=%s", param, params);
+        return TextUtils.isEmpty(param) ? Nano.ok() : doJob(param, params, files);
     }
 
     public Response dispatchAuthorized(IHTTPSession session, String action, Map<String, String> files) {

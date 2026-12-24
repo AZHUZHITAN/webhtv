@@ -1,5 +1,18 @@
 # WebHTV 更新说明
 
+## v5.6.77（versionCode 637）
+
+发布日期：2026-12-25
+
+修复（局域网网页 / 双端，恢复官方明文链路可用）：
+
+- 修复 5.6.76 恢复官方明文方案后 `/action` 未注册到服务请求链，请求落到静态资源兜底返回 404，导致网页设定/搜索/推送/连接状态异常；现按官方顺序把 Action 注册到最前。
+- `Action.doResponse` 与官方一致直接执行动作，不再对所有明文 `/action` 返回 403；`/manage/action` 本机分支复用完整 Action 处理（apk_url、setting、refresh 等不再被吞掉），远端分支继续转发目标设备 `/action`。
+- 网页同步 `/manage/sync/start` 去掉 App 对 App 的 TLS 配对强制校验，与官方一致直接明文 HTTP 推送到目标设备 `/action?do=sync`。
+- App 对 App 的「局域网控制授权」TLS 安全通道与配对码机制保持不变；网页端按官方方案无需配对码即可直接管理。
+
+版本：5.6.76/636 → 5.6.77/637；TV=armeabi-v7a、手机=arm64-v8a 双端 R8 Release 同步；APK 资产与清单下载地址带版本号文件名（`*-5.6.77.apk`）。
+
 ## v5.6.76（versionCode 636）
 
 发布日期：2026-12-25

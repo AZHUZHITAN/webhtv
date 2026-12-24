@@ -2486,8 +2486,7 @@ function remoteSearch() {
     if (!word) { warnToast(t('请输入搜索关键词')); return; }
     if (mode === 'remote') {
         if (!target) { ensureActionTarget(); return; }
-        // 远端搜索仍然走目标设备的受控通道；本机明文 /manage/action 被策略拒绝，
-        // 因此远端模式下继续走原有转发路径，由目标设备自行判定是否放行。
+        // 与官方一致：远端搜索转发到目标设备 /action（明文方案无需配对/授权）。
         postAction('/manage/action', { target, do: 'search', word }, () => warnToast(t('已发送搜索')), t('搜索发送失败'));
         return;
     }
