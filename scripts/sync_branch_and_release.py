@@ -168,11 +168,8 @@ def main():
         local_apk = "Release/apk/" + apk_name
         if not os.path.isfile(os.path.join(ROOT, local_apk)):
             local_apk = base_apk
+        # 只上传带版本号的 APK 资产（用户约定）：下载地址由清单指向版本化 URL。
         assets.append((local_apk, apk_name))
-        # 固定文件名别名：旧版本客户端仍按 releases/latest/download/<固定名>.apk 下载，
-        # 若最新 Release 缺这个文件名，代理/CDN 会用历史缓存应答，导致“检测到新版、下载旧包”。
-        # 每个新 Release 都带上当前构建的固定名副本，保证旧文件名请求拿到最新字节。
-        assets.append((local_apk, os.path.basename(base_apk)))
         assets.append((manifest, os.path.basename(manifest)))
     existing = {a["name"]: a for a in rel.get("assets", [])}
     for rel_path, name in assets:
