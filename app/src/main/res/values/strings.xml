@@ -3232,6 +3232,5 @@
     <string name="update_install_canceled">Install canceled. The current version is unchanged.</string>
     <string name="update_install_failed">Install not completed: %1$s. If your system blocks installs (pure mode), allow installs for this app and retry.</string>
     <string name="update_install_blocked">blocked by the system installer</string>
-    <string name="update_install_version_mismatch">Installation reported success but the app version did not change. Please retry from the system installer.</string>
 
 </resources>

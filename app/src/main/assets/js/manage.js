@@ -280,19 +280,22 @@ function parseJson(res) {
 }
 
 function ajaxJson(options, done, failText = t('加载失败')) {
-    showLoading();
-    $.ajax({ timeout: REQUEST_TIMEOUT, cache: false, ...options })
+    const silent = !!options.silent;
+    const request = { ...options };
+    delete request.silent;
+    if (!silent) showLoading();
+    $.ajax({ timeout: REQUEST_TIMEOUT, cache: false, ...request })
         .done(res => {
             try { done(parseJson(res)); }
             catch (e) { warnToast(t('响应格式错误')); }
         })
         .fail((xhr, status) => warnToast(requestError(xhr, status, failText)))
-        .always(hideLoading);
+        .always(() => { if (!silent) hideLoading(); });
 }
 
-function getJson(url, done, failText = t('加载失败')) {
+function getJson(url, done, failText = t('加载失败'), silent = false) {
     if (blockOfflineRemote(url, null)) return;
-    ajaxJson({ url }, done, failText);
+    ajaxJson({ url, silent }, done, failText);
 }
 
 function postJson(url, data, done, failText = t('保存失败')) {
@@ -394,7 +397,7 @@ function loadDevices(scan = false) {
         } else {
             cancelDeviceScanPoll();
         }
-    }, t('设备列表加载失败'));
+    }, t('设备列表加载失败'), true);
 }
 
 function scanDevices() {
@@ -404,7 +407,13 @@ function scanDevices() {
     loadDevices(true);
 }
 
+let lastDeviceSignature = '';
+
 function renderDevices(devices) {
+    // 扫描期间每秒轮询一次，列表未变化时不重建 DOM，避免整页反复闪烁。
+    const signature = target + '|' + JSON.stringify((devices || []).map(d => [d && d.ip, d && d.name, d && d.uuid]));
+    if (signature === lastDeviceSignature) return;
+    lastDeviceSignature = signature;
     devicesByIp = {};
     devices.forEach(device => { if (device && device.ip) devicesByIp[healthKey(device.ip)] = device; });
     $('#deviceList').html(devices.map(device => {

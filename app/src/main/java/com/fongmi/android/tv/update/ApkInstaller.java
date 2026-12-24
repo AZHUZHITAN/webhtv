@@ -5,7 +5,6 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.content.pm.PackageInfo;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.os.Build;
@@ -59,12 +58,11 @@ public final class ApkInstaller {
         PackageInstaller installer = pm.getPackageInstaller();
         PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
         params.setSize(file.length());
-        long expectedCode = archiveVersionCode(pm, file);
 
         BroadcastReceiver receiver = new BroadcastReceiver() {
             @Override
             public void onReceive(Context ctx, Intent intent) {
-                handleStatus(ctx, intent, this, expectedCode);
+                handleStatus(ctx, intent, this);
             }
         };
         IntentFilter filter = new IntentFilter(ACTION_INSTALL_STATUS);
@@ -109,16 +107,6 @@ public final class ApkInstaller {
         App.post(() -> unregister(context, receiver), TIMEOUT_MS);
     }
 
-    private static long archiveVersionCode(PackageManager pm, File file) {
-        try {
-            PackageInfo archive = pm.getPackageArchiveInfo(file.getAbsolutePath(), 0);
-            if (archive == null) return 0;
-            return Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? archive.getLongVersionCode() : archive.versionCode;
-        } catch (Exception e) {
-            return 0;
-        }
-    }
-
     private static void write(PackageInstaller.Session session, File file) throws IOException {
         try (InputStream input = new FileInputStream(file); OutputStream output = session.openWrite("update.apk", 0, file.length())) {
             byte[] buffer = new byte[16384];
@@ -128,7 +116,7 @@ public final class ApkInstaller {
         }
     }
 
-    private static void handleStatus(Context context, Intent intent, BroadcastReceiver receiver, long expectedCode) {
+    private static void handleStatus(Context context, Intent intent, BroadcastReceiver receiver) {
         int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             // 系统要求用户确认（含「安装未知应用」授权页），必须显式拉起该确认界面。
@@ -146,15 +134,7 @@ public final class ApkInstaller {
             return;
         }
         unregister(context, receiver);
-        if (status == PackageInstaller.STATUS_SUCCESS) {
-            // 会话回报成功但已安装版本未提升（例如装进了其他用户/空间或旧包被系统保留），
-            // 明确提示并回退到系统安装界面，避免「点安装后依旧旧版本」静默发生。
-            if (expectedCode > 0 && installedVersionCode(context) < expectedCode) {
-                Notify.show(R.string.update_install_version_mismatch);
-                FileUtil.openFile(PathCache.updateApk());
-            }
-            return;
-        }
+        if (status == PackageInstaller.STATUS_SUCCESS) return;
         if (status == PackageInstaller.STATUS_FAILURE_ABORTED) {
             Notify.show(R.string.update_install_canceled);
             return;
@@ -162,15 +142,6 @@ public final class ApkInstaller {
         String detail = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
         if (detail == null || detail.isEmpty()) detail = context.getString(R.string.update_install_blocked);
         Notify.show(context.getString(R.string.update_install_failed, detail));
-    }
-
-    private static long installedVersionCode(Context context) {
-        try {
-            PackageInfo installed = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
-            return Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? installed.getLongVersionCode() : installed.versionCode;
-        } catch (Exception e) {
-            return 0;
-        }
     }
 
     private static void unregister(Context context, BroadcastReceiver receiver) {

@@ -3127,6 +3127,5 @@
     <string name="update_install_canceled">已取消安裝，目前版本保持不變。</string>
     <string name="update_install_failed">安裝未完成：%1$s。若系統攔截安裝（純淨模式/安裝鎖），請允許本應用安裝後重試。</string>
     <string name="update_install_blocked">被系統安裝器攔截</string>
-    <string name="update_install_version_mismatch">安裝回報成功但版本號未更新，請從系統安裝介面重新安裝。</string>
 
 </resources>

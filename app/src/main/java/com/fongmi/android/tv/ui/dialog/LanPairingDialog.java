@@ -1,7 +1,6 @@
 package com.fongmi.android.tv.ui.dialog;
 
 import android.content.Context;
-import android.graphics.Rect;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -114,7 +113,8 @@ public final class LanPairingDialog {
         revokeAll.setOnKeyListener(dpadScroll);
         boolean leanback = Util.isLeanback();
         dialog.setOnShowListener(ignored -> {
-            constrainHeight(activity, dialog, scroll);
+            // 等 DecorView 完成首次布局后再量外层 chrome，避免用未初始化的标题/按钮高度限高
+            scroll.post(() -> constrainHeight(activity, dialog, scroll));
             if (!leanback) return;
             View target = enabled.isEnabled() ? enabled : generate;
             binding.getRoot().post(target::requestFocus);
@@ -284,9 +284,11 @@ public final class LanPairingDialog {
         window.setAttributes(params);
         window.setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT);
         View panel = dialog.findViewById(com.google.android.material.R.id.parentPanel);
-        if (panel == null) return;
         ViewGroup.LayoutParams lp = scroll.getLayoutParams();
-        if (lp == null) return;
+        if (panel == null || lp == null) {
+            scroll.setMaxHeight(Math.max(ResUtil.dp2px(160), (int) (safeHeight * 0.6f)));
+            return;
+        }
         int original = lp.height;
         scroll.setMaxHeight(0);
         lp.height = 1;
@@ -295,6 +297,7 @@ public final class LanPairingDialog {
         int chrome = Math.max(0, panel.getMeasuredHeight() - 1);
         lp.height = original;
         scroll.setMaxHeight(Math.max(ResUtil.dp2px(120), safeHeight - ResUtil.dp2px(24) - chrome));
+        scroll.requestLayout();
     }
 
     /**
@@ -314,16 +317,18 @@ public final class LanPairingDialog {
     }
 
     /**
-     * offsetDescendantRectToMyCoords 返回的是未扣除 scrollY 的内容坐标，
-     * 必须与 [scrollY, scrollY + height] 的当前视口比较；否则滚动后目标仍被判为不可见，
-     * 上下键会一直被滚动拦截、焦点永远无法落到目标控件。
+     * 用窗口绝对坐标判断目标是否完整落在滚动区可视范围内。
+     *
+     * <p>不再使用 offsetDescendantRectToMyCoords：它在 ScrollView 上存在滚动偏移语义差异，
+     * 一旦滚动就会把目标判成“不可见”，导致上下键一直被滚动拦截、焦点永远无法落到目标控件。
+     * getLocationInWindow 返回实际屏幕位置，与 scrollY 无关，滚动前后判定始终一致。</p>
      */
     private static boolean visibleInViewport(CustomNestedScrollView scroll, View view) {
-        Rect rect = new Rect();
-        view.getDrawingRect(rect);
-        scroll.offsetDescendantRectToMyCoords(view, rect);
-        int top = scroll.getScrollY();
-        return rect.top >= top && rect.bottom <= top + scroll.getHeight();
+        int[] scrollPos = new int[2];
+        int[] viewPos = new int[2];
+        scroll.getLocationInWindow(scrollPos);
+        view.getLocationInWindow(viewPos);
+        return viewPos[1] >= scrollPos[1] && viewPos[1] + view.getHeight() <= scrollPos[1] + scroll.getHeight();
     }
 
     /**
