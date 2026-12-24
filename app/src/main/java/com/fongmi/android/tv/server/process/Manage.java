@@ -65,6 +65,8 @@ public class Manage implements Process {
     private static final int LOGIN_STATE_FINDINGS_LIMIT = 300;
     private static final MediaType ZIP = MediaType.parse("application/zip");
 
+    private volatile boolean deviceScanning;
+
     @Override
     public boolean isRequest(IHTTPSession session, String url) {
         return url.startsWith("/manage/");
@@ -151,17 +153,39 @@ public class Manage implements Process {
     }
 
     private Response devices(Map<String, String> params) {
-        if (bool(params.get("scan"), false)) new ScanTask(new ScanTask.Listener() {
-            @Override
-            public void onFind(Device device) {
-            }
-        }).start();
+        if (bool(params.get("scan"), false)) startDeviceScan();
         JsonObject object = new JsonObject();
+        object.addProperty("scanning", deviceScanning);
         object.add("local", App.gson().toJsonTree(Device.get()));
         JsonArray devices = new JsonArray();
         for (Device device : Device.getAll()) if (device.isApp() && !Device.get().equals(device)) devices.add(App.gson().toJsonTree(device));
         object.add("devices", devices);
         return json(object);
+    }
+
+    /**
+     * 局域网设备扫描是异步的（/24 网段 + 多个端口，通常需要数秒）。
+     * 同一个管理服务实例只保留一轮扫描，并把进行状态返回给网页轮询，
+     * 避免此前每次轮询都另起一轮扫描、网页 2.6 秒后停止刷新导致列表始终为空。
+     */
+    private void startDeviceScan() {
+        synchronized (this) {
+            if (deviceScanning) return;
+            deviceScanning = true;
+            ScanTask.Listener listener = new ScanTask.Listener() {
+                @Override
+                public void onFind(Device device) {
+                }
+
+                @Override
+                public void onFinish() {
+                    synchronized (Manage.this) {
+                        deviceScanning = false;
+                    }
+                }
+            };
+            new ScanTask(listener).start();
+        }
     }
 
     private Response remotePing(Map<String, String> params) {

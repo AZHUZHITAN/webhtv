@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:clipToPadding="false"
+    android:fadeScrollbars="false"
+    android:overScrollMode="never">
+
+    <androidx.appcompat.widget.LinearLayoutCompat
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingStart="24dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="24dp"
+        android:paddingBottom="12dp">
+
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp"
+            android:textColor="?attr/colorOnSurface"
+            android:textSize="15sp"
+            tools:text="接收已开启 · 已配对 0 台" />
+
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/policy"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:lineSpacingExtra="3dp"
+            android:paddingTop="6dp"
+            android:paddingBottom="10dp"
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:textSize="13sp" />
+
+        <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/enabled"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:nextFocusDown="@id/writes"
+            android:text="@string/lan_pairing_toggle"
+            android:textColor="?attr/colorOnSurface"
+            android:textSize="15sp"
+            app:thumbTint="@color/dialog_switch_thumb"
+            app:trackTint="@color/dialog_switch_track" />
+
+        <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/writes"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="2dp"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:nextFocusDown="@id/generate"
+            android:nextFocusUp="@id/enabled"
+            android:text="@string/lan_pairing_local_write"
+            android:textColor="?attr/colorOnSurface"
+            android:textSize="15sp"
+            app:thumbTint="@color/dialog_switch_thumb"
+            app:trackTint="@color/dialog_switch_track" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/generate"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginTop="8dp"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:minHeight="44dp"
+            android:nextFocusDown="@id/devices"
+            android:nextFocusUp="@id/writes"
+            android:text="@string/lan_pairing_new_code"
+            android:textColor="@color/dialog_primary_button_text"
+            android:textSize="14sp"
+            app:backgroundTint="@color/dialog_primary_button_bg"
+            app:cornerRadius="8dp"
+            app:strokeColor="@color/focus_ring_primary_container"
+            app:strokeWidth="@dimen/webhtv_focus_ring_width" />
+
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/code"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="10dp"
+            android:paddingBottom="2dp"
+            android:textColor="?attr/colorPrimary"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:visibility="gone"
+            tools:text="配对码：12345678（2 分钟内有效，只能使用一次）"
+            tools:visibility="visible" />
+
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/digest"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:lineSpacingExtra="3dp"
+            android:paddingTop="2dp"
+            android:paddingBottom="8dp"
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:textSize="13sp"
+            android:visibility="gone"
+            tools:text="接收端证书指纹（SHA-256）：\nAA BB CC" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/devices"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginTop="8dp"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:minHeight="44dp"
+            android:nextFocusDown="@id/revokeAll"
+            android:nextFocusUp="@id/generate"
+            android:text="@string/lan_pairing_manage"
+            android:textColor="@color/dialog_primary_button_text"
+            android:textSize="14sp"
+            app:backgroundTint="@color/dialog_primary_button_bg"
+            app:cornerRadius="8dp"
+            app:strokeColor="@color/focus_ring_primary_container"
+            app:strokeWidth="@dimen/webhtv_focus_ring_width" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/revokeAll"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginTop="8dp"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:minHeight="44dp"
+            android:nextFocusDown="@id/enabled"
+            android:nextFocusUp="@id/devices"
+            android:text="@string/lan_pairing_revoke_all"
+            android:textColor="@color/dialog_primary_button_text"
+            android:textSize="14sp"
+            app:backgroundTint="@color/dialog_primary_button_bg"
+            app:cornerRadius="8dp"
+            app:strokeColor="@color/focus_ring_primary_container"
+            app:strokeWidth="@dimen/webhtv_focus_ring_width" />
+
+    </androidx.appcompat.widget.LinearLayoutCompat>
+</ScrollView>

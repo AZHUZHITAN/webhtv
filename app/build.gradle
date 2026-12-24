@@ -53,8 +53,8 @@ android {
         applicationId "com.fongmi.android.tv.plus"
         minSdk libs.versions.minSdk.get().toInteger()
         targetSdk libs.versions.targetSdk.get().toInteger()
-        versionCode 629
-        versionName "5.6.69"
+        versionCode 630
+        versionName "5.6.70"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField "String", "BUILD_TIME", "\"${buildTime}\""
         buildConfigField "String", "BUILD_TAG", "\"${releaseTag}\""

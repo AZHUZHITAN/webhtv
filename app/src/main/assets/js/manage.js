@@ -339,16 +339,48 @@ function resetViewState() {
     clearFileSelection();
 }
 
+let deviceScanTimer = null;
+let deviceScanActive = false;
+let deviceScanPolls = 0;
+
+function cancelDeviceScanPoll() {
+    if (deviceScanTimer) { clearTimeout(deviceScanTimer); deviceScanTimer = null; }
+    deviceScanActive = false;
+    deviceScanPolls = 0;
+}
+
+function pollDeviceScan() {
+    deviceScanTimer = null;
+    loadDevices(true);
+}
+
 function loadDevices(scan = false) {
-    getJson('/manage/devices' + (scan ? '?scan=true' : ''), data => renderDevices(data.devices || []), t('设备列表加载失败'));
+    if (scan) {
+        cancelDeviceScanPoll();
+        deviceScanActive = true;
+    }
+    const suffix = scan || deviceScanActive ? '?scan=true' : '';
+    getJson('/manage/devices' + suffix, data => {
+        renderDevices(data.devices || []);
+        if (!deviceScanActive) return;
+        deviceScanPolls++;
+        const stillScanning = !!data.scanning;
+        // 服务端扫描是异步的：扫描中每秒刷新一次；结束信号到达后再多刷两轮，
+        // 覆盖剩余端口的扫描结果，避免原来 2.6 秒后停止刷新导致列表一直为空。
+        if (stillScanning || deviceScanPolls <= 3) {
+            if (deviceScanTimer) clearTimeout(deviceScanTimer);
+            deviceScanTimer = setTimeout(pollDeviceScan, 1000);
+        } else {
+            cancelDeviceScanPoll();
+        }
+    }, t('设备列表加载失败'));
 }
 
 function scanDevices() {
+    cancelDeviceScanPoll();
     devicePanelOpen = true;
     updateRemotePicker();
     loadDevices(true);
-    setTimeout(loadDevices, 1200);
-    setTimeout(loadDevices, 2600);
 }
 
 function renderDevices(devices) {

@@ -109,9 +109,11 @@ public class AboutDialogLayoutTest {
                 layout.contains("<androidx.appcompat.widget.SwitchCompat")
                         && layout.contains("app:thumbTint=\"@color/dialog_switch_thumb\"")
                         && layout.contains("app:trackTint=\"@color/dialog_switch_track\""));
-        assertTrue("the switch must join the D-pad chain above the check-update button",
-                layout.contains("android:nextFocusDown=\"@id/checkUpdate\"")
-                        && layout.contains("android:nextFocusUp=\"@id/autoUpdate\""));
+        assertTrue("the switch and check-update button must join the D-pad chain through the update-frequency button",
+                layout.contains("android:id=\"@+id/updateFrequency\"")
+                        && layout.contains("android:nextFocusUp=\"@id/autoUpdate\"")
+                        && layout.contains("android:nextFocusDown=\"@id/checkUpdate\"")
+                        && layout.contains("android:nextFocusUp=\"@id/updateFrequency\""));
 
         // 进入时读取已保存状态并展示，切换时写回并即时更新文案。
         assertTrue("the dialog must restore the saved switch state on entry",

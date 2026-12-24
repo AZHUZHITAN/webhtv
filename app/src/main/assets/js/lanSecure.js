@@ -249,10 +249,11 @@
     function initBadge() {
         const base = secureBase();
         if (!base) return;
+        if (document.getElementById('lanSecureBadge')) return;
         const badge = document.createElement('button');
         badge.id = 'lanSecureBadge';
         badge.type = 'button';
-        badge.style.cssText = 'position:fixed;right:10px;bottom:10px;z-index:9999;font-size:11px;padding:5px 10px;border-radius:999px;border:1px solid var(--md-outline-variant);background:var(--md-surface);color:var(--md-on-surface);box-shadow:0 2px 8px rgba(0,0,0,.2);cursor:pointer';
+        badge.className = 'lan-secure-badge';
         badge.textContent = t('安全通道') + '：' + t('未配对');
         badge.onclick = () => ensurePaired(location.href, null,
             (uuid, credential) => {
@@ -263,7 +264,19 @@
                 if (global.warnToast) global.warnToast(msg);
                 else alert(msg);
             });
-        document.body.appendChild(badge);
+        // 放进页面正常文档流：管理页放到顶栏操作区，首页在内容区上方单独占一行，
+        // 不再用 fixed 悬浮在右下角遮挡底部导航/确定按钮或设置项。
+        const actions = document.querySelector('.manage-top-actions');
+        if (actions) {
+            actions.insertBefore(badge, actions.firstChild);
+            return;
+        }
+        const app = document.getElementById('app');
+        if (!app) return;
+        const bar = document.createElement('div');
+        bar.className = 'lan-secure-bar';
+        bar.appendChild(badge);
+        app.insertBefore(bar, app.firstChild);
     }
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initBadge);

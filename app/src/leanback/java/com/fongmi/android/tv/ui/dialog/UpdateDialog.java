@@ -245,16 +245,15 @@ public class UpdateDialog extends BaseAlertDialog {
             update(channel, view);
             return true;
         }
-        if (keyCode != KeyEvent.KEYCODE_DPAD_UP && keyCode != KeyEvent.KEYCODE_DPAD_DOWN) return false;
-        if (!hasLongNotes(channel)) return false;
-        int direction = keyCode == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : -1;
+        boolean page = keyCode == KeyEvent.KEYCODE_PAGE_UP || keyCode == KeyEvent.KEYCODE_PAGE_DOWN;
+        if (keyCode != KeyEvent.KEYCODE_DPAD_UP && keyCode != KeyEvent.KEYCODE_DPAD_DOWN && !page) return false;
+        int direction = (keyCode == KeyEvent.KEYCODE_DPAD_DOWN || keyCode == KeyEvent.KEYCODE_PAGE_DOWN) ? 1 : -1;
+        // 不再用 TextView.getLineCount()>10 猜测“是否长文”：换行、字号、Markdown 段落下
+        // 该值并不可靠，曾导致更新内容无法用遥控上下滚动。改为直接判断滚动容器是否还能滚，
+        // 能滚就消费按键滚动，滚到底再交给 nextFocus 切换卡片/按钮。
         if (!binding.listScroll.canScrollVertically(direction)) return false;
-        binding.listScroll.smoothScrollBy(0, direction * ResUtil.dp2px(96));
+        binding.listScroll.smoothScrollBy(0, direction * ResUtil.dp2px(page ? 320 : 96));
         return true;
-    }
-
-    private boolean hasLongNotes(String channel) {
-        return (Update.CHANNEL_BETA.equals(channel) ? binding.betaDesc : binding.stableDesc).getLineCount() > 10;
     }
 
     private boolean isExpanded(String channel) {

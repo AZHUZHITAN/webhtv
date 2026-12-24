@@ -1,11 +1,12 @@
 package com.fongmi.android.tv.ui.dialog;
 
 import android.content.Context;
+import android.view.LayoutInflater;
 import android.view.View;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AlertDialog;
+import androidx.appcompat.widget.SwitchCompat;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentActivity;
 import androidx.lifecycle.LifecycleOwner;
@@ -13,6 +14,7 @@ import androidx.lifecycle.LifecycleOwner;
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.bean.Device;
+import com.fongmi.android.tv.databinding.DialogLanPairingBinding;
 import com.fongmi.android.tv.server.LanPairingController;
 import com.fongmi.android.tv.server.LanPeerStore;
 import com.fongmi.android.tv.server.LanPeers;
@@ -20,8 +22,8 @@ import com.fongmi.android.tv.server.Server;
 import com.fongmi.android.tv.theme.WebHtvAlertDialogBuilder;
 import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.Task;
+import com.fongmi.android.tv.utils.Util;
 import com.google.android.material.button.MaterialButton;
-import com.google.android.material.materialswitch.MaterialSwitch;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -83,27 +85,32 @@ public final class LanPairingDialog {
         if (!LanRemotePairDialog.visible(activity)) return;
         WebHtvAlertDialogBuilder builder = builder(activity);
         Context context = builder.getContext();
-        LinearLayout content = LanRemotePairDialog.content(context);
-        TextView status = LanRemotePairDialog.text(content, false);
-        TextView policy = LanRemotePairDialog.text(content, false);
+        DialogLanPairingBinding binding = DialogLanPairingBinding.inflate(LayoutInflater.from(context));
+        TextView status = binding.status;
+        TextView policy = binding.policy;
         policy.setText(R.string.lan_pairing_policy);
-        MaterialSwitch enabled = new MaterialSwitch(context);
-        enabled.setText(R.string.lan_pairing_toggle);
-        content.addView(enabled);
-        MaterialSwitch writes = new MaterialSwitch(context);
-        writes.setText(R.string.lan_pairing_local_write);
-        content.addView(writes);
-        MaterialButton generate = button(content, R.string.lan_pairing_new_code);
-        TextView code = LanRemotePairDialog.text(content, true);
-        TextView digest = LanRemotePairDialog.text(content, true);
-        MaterialButton devices = button(content, R.string.lan_pairing_entry);
-        MaterialButton revokeAll = button(content, R.string.lan_pairing_revoke_all);
-        AlertDialog dialog = builder.setTitle(R.string.lan_pairing_entry).setView(LanRemotePairDialog.scroll(content))
+        SwitchCompat enabled = binding.enabled;
+        SwitchCompat writes = binding.writes;
+        MaterialButton generate = binding.generate;
+        TextView code = binding.code;
+        TextView digest = binding.digest;
+        MaterialButton devices = binding.devices;
+        MaterialButton revokeAll = binding.revokeAll;
+        AlertDialog dialog = builder.setTitle(R.string.lan_pairing_entry).setView(binding.getRoot())
                 .setNegativeButton(android.R.string.cancel, null).create();
+        boolean leanback = Util.isLeanback();
+        dialog.setOnShowListener(ignored -> {
+            if (!leanback) return;
+            View target = enabled.isEnabled() ? enabled : generate;
+            binding.getRoot().post(target::requestFocus);
+        });
         if (!LanRemotePairDialog.open(owner, dialog, refresh)) return;
 
         class Manager {
+            boolean focusPending = leanback;
+
             void run(Operation operation) {
+                View focusedBeforeRun = dialog.getCurrentFocus();
                 enabled.setEnabled(false);
                 writes.setEnabled(false);
                 generate.setEnabled(false);
@@ -137,7 +144,7 @@ public final class LanPairingDialog {
                             status.setText(R.string.lan_pairing_storage_error);
                             return;
                         }
-                        render(current);
+                        render(current, focusedBeforeRun);
                         if (outcome == null) return;
                         if (outcome.code != null && current.enabled && !current.fingerprint.isEmpty()) {
                             code.setText(context.getString(R.string.lan_pairing_code, outcome.code));
@@ -150,7 +157,7 @@ public final class LanPairingDialog {
                 });
             }
 
-            void render(Snapshot snapshot) {
+            void render(Snapshot snapshot, View focusedBeforeRun) {
                 status.setText(state(context, snapshot));
                 enabled.setOnCheckedChangeListener(null);
                 writes.setOnCheckedChangeListener(null);
@@ -171,6 +178,14 @@ public final class LanPairingDialog {
                 devices.setText(context.getString(R.string.lan_pairing_manage, snapshot.ids.size()));
                 devices.setEnabled(!snapshot.ids.isEmpty());
                 revokeAll.setEnabled(!snapshot.ids.isEmpty());
+                updateFocusLinks(enabled, writes, generate, devices, revokeAll);
+                if (leanback && dialog.isShowing()) {
+                    View current = dialog.getCurrentFocus();
+                    View target = focusedBeforeRun != null && focusedBeforeRun.isEnabled() ? focusedBeforeRun
+                            : (focusPending || current == null || !current.isEnabled() ? enabled : null);
+                    if (target != null) target.post(target::requestFocus);
+                    focusPending = false;
+                }
                 devices.setOnClickListener(view -> {
                     String[] ids = snapshot.ids.toArray(new String[0]);
                     Task.execute(() -> {
@@ -231,11 +246,23 @@ public final class LanPairingDialog {
         return new WebHtvAlertDialogBuilder(context, R.style.ThemeOverlay_WebHTV_Dialog);
     }
 
-    private static MaterialButton button(LinearLayout content, int label) {
-        MaterialButton button = new MaterialButton(content.getContext());
-        button.setText(label);
-        content.addView(button);
-        return button;
+    /**
+     * 遥控方向键焦点链：跳过已禁用的操作按钮，避免显式 nextFocus 指向不可聚焦视图
+     * 导致焦点停在原地或跳到弹窗外部按钮。
+     */
+    private static void updateFocusLinks(View enabled, View writes, View generate, View devices, View revokeAll) {
+        boolean gen = generate.isEnabled();
+        boolean dev = devices.isEnabled();
+        boolean rev = revokeAll.isEnabled();
+        enabled.setNextFocusDownId(writes.getId());
+        writes.setNextFocusUpId(enabled.getId());
+        writes.setNextFocusDownId(gen ? generate.getId() : (dev ? devices.getId() : enabled.getId()));
+        generate.setNextFocusUpId(writes.getId());
+        generate.setNextFocusDownId(dev ? devices.getId() : (rev ? revokeAll.getId() : enabled.getId()));
+        devices.setNextFocusUpId(gen ? generate.getId() : writes.getId());
+        devices.setNextFocusDownId(rev ? revokeAll.getId() : enabled.getId());
+        revokeAll.setNextFocusUpId(dev ? devices.getId() : (gen ? generate.getId() : writes.getId()));
+        revokeAll.setNextFocusDownId(enabled.getId());
     }
 
     private interface Operation {
