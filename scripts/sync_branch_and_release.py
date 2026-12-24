@@ -216,11 +216,11 @@ def sync_update_channel(token):
             "draft": False, "prerelease": True,
         })
     existing = {a["name"]: a for a in rel.get("assets", [])}
+    # update-channel 只承载清单 JSON：APK 下载地址在清单内指向版本化 Release，
+    # 通道上放 APK 属冗余（旧客户端的固定名回退由最新 Release 的固定名别名承担）。
     channel_assets = [
         ("Release/leanback-armeabi_v7a.json", "leanback-armeabi_v7a.json"),
         ("Release/mobile-arm64_v8a.json", "mobile-arm64_v8a.json"),
-        ("Release/apk/leanback-armeabi_v7a.apk", "leanback-armeabi_v7a.apk"),
-        ("Release/apk/mobile-arm64_v8a.apk", "mobile-arm64_v8a.apk"),
     ]
     for rel_path, name in channel_assets:
         fpath = os.path.join(ROOT, rel_path)
