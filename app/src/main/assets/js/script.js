@@ -1,4 +1,4 @@
-﻿const icDir = `data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23F5A623'><path d='M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z'/></svg>`;
+const icDir = `data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23F5A623'><path d='M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z'/></svg>`;
 const icFile = `data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23717970'><path d='M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm4 18H6V4h7v5h5v11z'/></svg>`;
 let currentRoot = '';
 let currentFile = '';
@@ -16,11 +16,11 @@ const SETTING_UPLOAD_DIR = 'WebHTV/Config';
 
 function search() {
     const word = $('#keyword').val().trim();
-    if (!word) { warnToast('請輸入關鍵字'); return; }
+    if (!word) { warnToast(t('请输入关键字')); return; }
     const seq = ++searchSeq;
     searchShown = 0;
     $('#searchResult').html('');
-    renderSearchHint('搜尋中…', true);
+    renderSearchHint(t('搜寻中…'), true);
     $('#loadingToast').show();
     streamSearch(word, function (list, total) {
         if (seq !== searchSeq) return;
@@ -29,13 +29,13 @@ function search() {
             appendSearchItems(list);
             searchShown += list.length;
         }
-        renderSearchHint('已找到 ' + total + ' 條結果，持續搜尋中…', true);
+        renderSearchHint(t('已找到 ') + total + t(' 条结果，持续搜寻中…'), true);
     }, function (res) {
         if (seq !== searchSeq) return;
         $('#loadingToast').hide();
         const total = (res && res.total) || searchShown;
-        if (!total) renderSearchHint((res && res.msg) || '沒有搜尋到結果', false);
-        else renderSearchHint('找到 ' + total + ' 條結果', false);
+        if (!total) renderSearchHint((res && res.msg) || t('没有搜寻到结果'), false);
+        else renderSearchHint(t('找到 ') + total + t(' 条结果'), false);
     }, function (msg) {
         if (seq !== searchSeq) return;
         $('#loadingToast').hide();
@@ -44,8 +44,8 @@ function search() {
 }
 
 /**
- * 與 App 內搜尋一致：站源逐個完成就立刻推送該批結果（NDJSON chunked），
- * 前端邊收邊顯示，不必等全部站源逾時才一次性渲染。
+ * 与 App 内搜寻一致：站源逐个完成就立刻推送该批结果（NDJSON chunked），
+ * 前端邊收邊显示，不必等全部站源逾時才一次性渲染。
  */
 function streamSearch(word, onBatch, onDone, onFail) {
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -67,7 +67,7 @@ function streamSearch(word, onBatch, onDone, onFail) {
                 try { data = JSON.parse(line); } catch (e) { return; }
                 if (data.type === 'batch') onBatch(data.list || [], data.total || 0);
                 else if (data.type === 'done') onDone(data);
-                else if (data.type === 'error') onFail(data.msg || '搜尋失敗');
+                else if (data.type === 'error') onFail(data.msg || t('搜寻失败'));
             }
             function pump() {
                 return reader.read().then(function (result) {
@@ -88,18 +88,18 @@ function streamSearch(word, onBatch, onDone, onFail) {
             }
             return pump();
         }).catch(function () {
-            onFail('搜尋失敗，請稍後重試');
+            onFail(t('搜寻失败，请稍后重试'));
         }).finally(function () { clearTimeout(timer); });
         return controller;
     }
     clearTimeout(timer);
-    // 舊 WebView 不支援流式讀取時退回一次性 JSON。
+    // 舊 WebView 不支援流式读取時退回一次性 JSON。
     $.ajax({ url: '/api/search', type: 'post', data: { word }, timeout: 45000, cache: false })
         .done(function (res) {
-            if (res && res.code < 0) onFail(res.msg || '搜尋失敗');
+            if (res && res.code < 0) onFail(res.msg || t('搜寻失败'));
             else onDone(res || {});
         })
-        .fail(function () { onFail('搜尋失敗，請稍後重試'); });
+        .fail(function () { onFail(t('搜寻失败，请稍后重试')); });
     return null;
 }
 
@@ -117,19 +117,19 @@ function openSearchResult(el) {
         timeout: 20000,
         cache: false
     }).done(function (res) {
-        warnToast((res && res.msg) || '已在設備上打開詳情');
+        warnToast((res && res.msg) || t('已在设备上打开详情'));
     }).fail(function () {
-        warnToast('打開失敗，請稍後重試');
+        warnToast(t('打开失败，请稍后重试'));
     });
 }
 
 function renderSearchResult(res) {
     const list = (res && res.list) || [];
-    if (res && res.code < 0) { renderSearchHint(res.msg || '搜尋失敗', false); return; }
-    if (!list.length) { renderSearchHint((res && res.msg) || '沒有搜尋到結果', false); return; }
+    if (res && res.code < 0) { renderSearchHint(res.msg || t('搜寻失败'), false); return; }
+    if (!list.length) { renderSearchHint((res && res.msg) || t('没有搜寻到结果'), false); return; }
     $('#searchResult').html('');
     appendSearchItems(list);
-    renderSearchHint('找到 ' + list.length + ' 條結果', false);
+    renderSearchHint(t('找到 ') + list.length + t(' 条结果'), false);
 }
 
 function appendSearchItems(list) {
@@ -165,31 +165,78 @@ function setting() {
     doAction('setting', { text: $('#setting_text').val(), name: $('#setting_name').val() });
 }
 
+let pickerPath = '';
+let pickerParent = '';
+let pickerSelected = null;
+let pickerOnPick = null;
+let pickerApi = null;
+
 function chooseSettingLocalFile() {
-    $('#setting_file_uploader').val('').click();
+    pickerApi = fileUrl;
+    pickerSelected = null;
+    pickerOnPick = function (path) {
+        $('#setting_text').val('file://' + path);
+        if (!$('#setting_name').val().trim()) $('#setting_name').val(path.split('/').pop().replace(/\.[^.]+$/, ''));
+        warnToast(t('已选择本地文件'));
+    };
+    openDialog('deviceFilePicker');
+    listPickerFiles('');
 }
 
-function onSettingLocalFileSelected() {
-    const input = $('#setting_file_uploader')[0];
-    const file = input && input.files ? input.files[0] : null;
-    if (!file) return;
-    const formData = new FormData();
-    formData.append('path', SETTING_UPLOAD_DIR);
-    formData.append('files-0', file);
-    $('#loadingToast').show();
-    $.ajax({
-        url: '/upload', type: 'post', data: formData,
-        processData: false, contentType: false, timeout: 60000, cache: false
-    }).done(function () {
-        $('#setting_text').val('file://' + SETTING_UPLOAD_DIR + '/' + file.name);
-        if (!$('#setting_name').val().trim()) $('#setting_name').val(file.name.replace(/\.[^.]+$/, ''));
-        warnToast('已選擇本地線路檔案');
-    }).fail(function () {
-        warnToast('上傳失敗，請稍後重試');
-    }).always(function () {
-        $('#loadingToast').hide();
-        $('#setting_file_uploader').val('');
+function listPickerFiles(path) {
+    path = path || '';
+    $('#pickerList').html(t('<div class="picker-empty">读取中…</div>'));
+    $.ajax({ url: (pickerApi || fileUrl)(path), dataType: 'text', cache: false })
+        .done(function (res) {
+            let info;
+            try { info = JSON.parse(res); }
+            catch (e) { $('#pickerList').html(t('<div class="picker-empty">响应格式错误</div>')); return; }
+            pickerPath = path;
+            pickerParent = info.parent === '.' ? '' : (info.parent || '');
+            renderPicker(info.files || []);
+        })
+        .fail(function () { $('#pickerList').html(t('<div class="picker-empty">加载失败</div>')); });
+}
+
+function renderPicker(files) {
+    const parts = pickerPath.split('/').filter(Boolean);
+    let crumbs = '<span class="crumb" onclick="listPickerFiles(\'\')">/</span>';
+    parts.forEach(function (part, i) {
+        const p = parts.slice(0, i + 1).join('/');
+        crumbs += '<span>/</span><span class="crumb" onclick="listPickerFiles(\'' + escPath(p) + '\')">' + escHtml(part) + '</span>';
     });
+    $('#pickerPath').html(crumbs);
+    const rows = [];
+    if (pickerPath) rows.push(`<div class="picker-item" onclick="listPickerFiles('${escPath(pickerParent)}')"><img class="file-icon" src="${icDir}" alt=""><span class="picker-name">..</span></div>`);
+    files.forEach(function (node) {
+        const ep = escPath(node.path);
+        const cls = pickerSelected === node.path ? ' selected' : '';
+        const icon = node.dir ? icDir : icFile;
+        const meta = node.dir ? '' : '<span class="picker-meta">' + escHtml(pickerSize(node.size)) + '</span>';
+        rows.push(`<div class="picker-item${cls}" onclick="pickDeviceFile('${ep}',${node.dir ? 1 : 0},this)"><img class="file-icon" src="${icon}" alt=""><span class="picker-name">${escHtml(node.name)}</span>${meta}</div>`);
+    });
+    $('#pickerList').html(rows.length ? rows.join('') : t('<div class="picker-empty">暂无文件</div>'));
+}
+
+function pickerSize(size) {
+    const n = Number(size || 0);
+    if (n < 1024) return n + ' B';
+    if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
+    return (n / 1048576).toFixed(1) + ' MB';
+}
+
+function pickDeviceFile(path, isDir, el) {
+    if (isDir) { listPickerFiles(path); return; }
+    pickerSelected = path;
+    $('.picker-item').removeClass('selected');
+    $(el).addClass('selected');
+}
+
+function confirmDeviceFilePicker() {
+    if (!pickerSelected) { warnToast(t('请先选择一个文件')); return; }
+    const path = pickerSelected;
+    closeDialog('deviceFilePicker');
+    if (pickerOnPick) pickerOnPick(path);
 }
 
 function sendDanmaku() {
@@ -279,7 +326,7 @@ function buildDirItem(name, time, path) {
     <img class="file-icon" src="${icDir}" alt="">
     <div class="file-info"><div class="file-name">${escHtml(name)}</div><div class="file-time">${escHtml(time)}</div></div>
     </a>
-    <button class="file-action danger" type="button" onclick="showDelFolderDialog('${ep}',currentRoot)">刪除</button>
+    <button class="file-action danger" type="button" onclick="showDelFolderDialog('${ep}',currentRoot)">${t('删除')}</button>
     </div>`;
 }
 
@@ -290,8 +337,8 @@ function buildFileItem(name, time, path) {
     <img class="file-icon" src="${icFile}" alt="">
     <div class="file-info"><div class="file-name">${escHtml(name)}</div><div class="file-time">${escHtml(time)}</div></div>
     </a>
-    <button class="file-action" type="button" onclick="downloadPath('${ep}')">下載</button>
-    <button class="file-action danger" type="button" onclick="showDelFileDialog('${ep}')">刪除</button>
+    <button class="file-action" type="button" onclick="downloadPath('${ep}')">${t('下载')}</button>
+    <button class="file-action danger" type="button" onclick="showDelFileDialog('${ep}')">${t('删除')}</button>
     </div>`;
 }
 
@@ -334,7 +381,7 @@ function listFile(path, addHistory = false) {
             info = JSON.parse(res);
         } catch (e) {
             $('#loadingToast').hide();
-            warnToast('回應格式錯誤');
+            warnToast(t('回应格式错误'));
             return;
         }
         const parent = info.parent;
@@ -342,7 +389,7 @@ function listFile(path, addHistory = false) {
         currentParent = parent;
         $('#filePath').text(path || '/');
         const array = info.files;
-        if (path === '' && array.length === 0) warnToast('可能沒有存儲權限');
+        if (path === '' && array.length === 0) warnToast(t('可能没有存储权限'));
         $('#file_list').html('');
         if (parent !== '.') addFile(buildParentItem());
         array.forEach(node => {
@@ -354,7 +401,7 @@ function listFile(path, addHistory = false) {
     }).fail(function () {
         clearTimeout(loadingTimer);
         $('#loadingToast').hide();
-        warnToast('載入失敗');
+        warnToast(t('载入失败'));
     });
 }
 
@@ -408,13 +455,13 @@ function confirmNewFolder(yes) {
         listFile(currentRoot);
     }).fail(function () {
         $('#loadingToast').hide();
-        warnToast('新增失敗');
+        warnToast(t('新增失败'));
     });
 }
 
 function showDelFolderDialog(path, refreshPath) {
     pendingDelFolder = { path, refreshPath };
-    $('#delFolderContent').text('是否刪除 ' + path);
+    $('#delFolderContent').text(t('是否删除 ') + path);
     openDialog('delFolder');
 }
 
@@ -429,13 +476,13 @@ function confirmDelFolder(yes) {
         listFile(refreshPath);
     }).fail(function () {
         $('#loadingToast').hide();
-        warnToast('刪除失敗');
+        warnToast(t('删除失败'));
     });
 }
 
 function showDelFileDialog(path) {
     currentFile = path;
-    $('#delFileContent').text('是否刪除 ' + path);
+    $('#delFileContent').text(t('是否删除 ') + path);
     openDialog('delFile');
 }
 
@@ -448,7 +495,7 @@ function confirmDelFile(yes) {
         listFile(currentRoot);
     }).fail(function () {
         $('#loadingToast').hide();
-        warnToast('刪除失敗');
+        warnToast(t('删除失败'));
     });
 }
 

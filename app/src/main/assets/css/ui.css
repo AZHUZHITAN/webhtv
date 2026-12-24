@@ -121,7 +121,7 @@
 
 html, body {
     height: 100%;
-    font-family: Roboto, -apple-system, system-ui, sans-serif;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
     background: var(--md-surface);
     color: var(--md-on-surface);
     -webkit-tap-highlight-color: transparent;
@@ -402,8 +402,7 @@ body.manage-page.local-mode .remote-only {
 
 #file_uploader,
 #csp_file_uploader,
-#config_file_uploader,
-#setting_file_uploader { display: none; }
+#config_file_uploader { display: none; }
 
 /* ══ M3 Outlined Text Field ══ */
 .field-row {
@@ -3888,3 +3887,21 @@ body.manage-page {
     object-fit: cover;
     background: var(--md-surface-container-high);
 }
+
+/* ══ Device file picker (APK shared storage tree) ══ */
+.picker-dialog { max-height: 84vh; display: flex; flex-direction: column; }
+.picker-path {
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    padding: 8px 24px; font-size: 12px; color: var(--md-on-surface-variant);
+    border-bottom: 1px solid var(--md-outline-variant);
+}
+.picker-path .crumb { color: var(--md-primary); cursor: pointer; }
+.picker-list { flex: 1; min-height: 160px; max-height: 52vh; overflow-y: auto; padding: 4px 0; }
+.picker-item {
+    display: flex; align-items: center; gap: 10px; padding: 10px 24px;
+    cursor: pointer; font-size: 14px; color: var(--md-on-surface);
+}
+.picker-item:hover, .picker-item.selected { background: var(--md-secondary-container); }
+.picker-item .picker-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker-item .picker-meta { font-size: 11px; color: var(--md-on-surface-variant); }
+.picker-empty { padding: 24px; text-align: center; color: var(--md-on-surface-variant); font-size: 13px; }

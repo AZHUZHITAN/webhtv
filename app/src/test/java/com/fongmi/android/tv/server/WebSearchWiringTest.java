@@ -146,20 +146,27 @@ public class WebSearchWiringTest {
     @Test
     public void homeSettingSupportsLocalLineFileAndSearchSpinner() throws Exception {
         String html = read("main", "assets", "index.html");
-        assertTrue(html.contains("id=\"setting_file_uploader\""));
+        assertTrue(html.contains("data-i18n=\"本地文件\""));
         assertTrue(html.contains("chooseSettingLocalFile()"));
+        assertTrue(html.contains("id=\"deviceFilePicker\""));
         assertTrue(html.contains("id=\"loadingToast\""));
+        assertTrue(html.contains("js/i18n.js"));
 
         String js = read("main", "assets", "js", "script.js");
         assertTrue(js.contains("function chooseSettingLocalFile()"));
-        assertTrue(js.contains("function onSettingLocalFileSelected()"));
-        assertTrue(js.contains("url: '/upload'"));
-        assertTrue(js.contains("$('#setting_text').val('file://' + SETTING_UPLOAD_DIR + '/' + file.name)"));
+        assertTrue(js.contains("function listPickerFiles(path)"));
+        assertTrue(js.contains("function confirmDeviceFilePicker()"));
+        assertTrue(js.contains("$('#setting_text').val('file://' + path)"));
         assertTrue(js.contains("$('#loadingToast').show();"));
 
         String css = read("main", "assets", "css", "ui.css");
-        assertTrue(css.contains("#setting_file_uploader { display: none; }"));
+        assertTrue(css.contains(".picker-dialog"));
         assertTrue(css.contains(".search-hint.loading::after"));
+
+        String i18n = read("main", "assets", "js", "i18n.js");
+        assertTrue(i18n.contains("'zh-Hans':"));
+        assertTrue(i18n.contains("'zh-Hant':"));
+        assertTrue(i18n.contains("'en':"));
     }
 
     private static String read(String... parts) throws Exception {

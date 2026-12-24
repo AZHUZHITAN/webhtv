@@ -2,11 +2,12 @@
 <html lang="zh-Hans">
 
 <head>
-    <title>管理页面</title>
+    <title data-i18n="管理页面">管理页面</title>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=0,viewport-fit=cover">
     <meta name="color-scheme" content="light dark">
     <link rel="stylesheet" href="css/ui.css">
+    <script src="js/i18n.js" defer></script>
     <script src="js/jquery.min.js" defer></script>
     <script src="js/manage.js" defer></script>
 </head>
@@ -16,14 +17,14 @@
         <header class="manage-top">
             <div class="manage-heading">
                 <div class="manage-kicker">WebHTV</div>
-                <div class="manage-title">管理页面</div>
-                <div class="manage-subtitle" id="manageTargetText">本机管理 · 当前 App 设备</div>
+                <div class="manage-title" data-i18n="管理页面">管理页面</div>
+                <div class="manage-subtitle" id="manageTargetText" data-i18n="本机管理 · 当前 App 设备">本机管理 · 当前 App 设备</div>
             </div>
             <div class="manage-top-actions">
-                <span id="serviceStatus" class="status-pill">页面运行中</span>
+                <span id="serviceStatus" class="status-pill" data-i18n="页面运行中">页面运行中</span>
                 <div class="segmented">
-                    <button id="modeLocal" class="segment active" onclick="setManageMode('local')">本机</button>
-                    <button id="modeRemote" class="segment" onclick="setManageMode('remote')">远端</button>
+                    <button id="modeLocal" class="segment active" onclick="setManageMode('local')" data-i18n="本机">本机</button>
+                    <button id="modeRemote" class="segment" onclick="setManageMode('remote')" data-i18n="远端">远端</button>
                 </div>
             </div>
         </header>
@@ -31,23 +32,23 @@
         <section id="keepAliveHint" class="keepalive-card">
             <div class="status-dot warn-dot"></div>
             <div class="keepalive-text">
-                <strong>后台访问受限</strong>
-                <span id="backgroundGuideText">App 进入后台后可能断开连接，请允许后台高耗电或后台运行。</span>
+                <strong data-i18n="后台访问受限">后台访问受限</strong>
+                <span id="backgroundGuideText" data-i18n="App 进入后台后可能断开连接，请允许后台高耗电或后台运行。">App 进入后台后可能断开连接，请允许后台高耗电或后台运行。</span>
             </div>
-            <button id="backgroundSettingsBtn" class="md-btn md-btn-tonal md-btn-compact" onclick="openBackgroundSettings()" type="button">后台设置</button>
+            <button id="backgroundSettingsBtn" class="md-btn md-btn-tonal md-btn-compact" onclick="openBackgroundSettings()" type="button" data-i18n="后台设置">后台设置</button>
         </section>
 
         <section id="remotePicker" class="target-strip remote-picker">
             <div class="target-main">
                 <div id="targetStatusDot" class="status-dot pending-dot"></div>
                 <div class="target-text">
-                    <div class="target-label" id="targetStatusText">远端设备</div>
-                    <div id="targetDeviceText" class="target-device">请选择设备</div>
+                    <div class="target-label" id="targetStatusText" data-i18n="远端设备">远端设备</div>
+                    <div id="targetDeviceText" class="target-device" data-i18n="请选择设备">请选择设备</div>
                 </div>
             </div>
             <div class="target-actions">
-                <button id="changeDeviceBtn" class="md-btn md-btn-tonal md-btn-compact" onclick="toggleDevicePanel()" type="button">选择设备</button>
-                <button class="md-btn md-btn-tonal md-btn-compact" onclick="scanDevices()" type="button">发现</button>
+                <button id="changeDeviceBtn" class="md-btn md-btn-tonal md-btn-compact" onclick="toggleDevicePanel()" type="button" data-i18n="选择设备">选择设备</button>
+                <button class="md-btn md-btn-tonal md-btn-compact" onclick="scanDevices()" type="button" data-i18n="发现">发现</button>
             </div>
             <div id="deviceList" class="device-list"></div>
         </section>
@@ -58,34 +59,34 @@
                 <div class="file-workspace">
                     <div class="file-hero">
                         <div class="file-hero-main">
-                            <div class="manage-title">文件管理</div>
-                            <div class="manage-subtitle">管理当前目标设备的外置存储目录</div>
+                            <div class="manage-title" data-i18n="文件管理">文件管理</div>
+                            <div class="manage-subtitle" data-i18n="管理当前目标设备的外置存储目录">管理当前目标设备的外置存储目录</div>
                         </div>
                         <div class="file-hero-actions">
-                            <button class="md-btn md-btn-filled" onclick="uploadFile()">上传文件</button>
-                            <button class="md-btn md-btn-tonal" onclick="showNewFolderDialog()">新建目录</button>
+                            <button class="md-btn md-btn-filled" onclick="uploadFile()" data-i18n="上传文件">上传文件</button>
+                            <button class="md-btn md-btn-tonal" onclick="showNewFolderDialog()" data-i18n="新建目录">新建目录</button>
                         </div>
                     </div>
 
                     <div class="file-control-bar">
                         <div id="fileBreadcrumb" class="file-breadcrumb"></div>
                         <div class="file-control-actions">
-                            <button id="fileUpBtn" class="file-tool-btn" onclick="listFile(currentParent)" type="button">上级</button>
-                            <button class="file-tool-btn" onclick="listFile(currentRoot)" type="button">刷新</button>
+                            <button id="fileUpBtn" class="file-tool-btn" onclick="listFile(currentParent)" type="button" data-i18n="上级">上级</button>
+                            <button class="file-tool-btn" onclick="listFile(currentRoot)" type="button" data-i18n="刷新">刷新</button>
                         </div>
                     </div>
 
                     <div id="fileSelectionBar" class="file-selection-bar">
-                        <label class="file-select-all"><input id="fileSelectAll" type="checkbox" onchange="toggleSelectAll(this.checked)"><span id="fileSelectionText">未选择</span></label>
+                        <label class="file-select-all"><input id="fileSelectAll" type="checkbox" onchange="toggleSelectAll(this.checked)"><span id="fileSelectionText" data-i18n="未选择">未选择</span></label>
                         <div class="file-selection-actions">
-                            <button id="fileZipBtn" class="md-btn md-btn-filled md-btn-compact" onclick="downloadSelectedArchive()" disabled>打包下载</button>
-                            <button id="fileClearBtn" class="md-btn md-btn-tonal md-btn-compact" onclick="clearFileSelection()" disabled>清空选择</button>
+                            <button id="fileZipBtn" class="md-btn md-btn-filled md-btn-compact" onclick="downloadSelectedArchive()" disabled data-i18n="打包下载">打包下载</button>
+                            <button id="fileClearBtn" class="md-btn md-btn-tonal md-btn-compact" onclick="clearFileSelection()" disabled data-i18n="清空选择">清空选择</button>
                         </div>
                     </div>
 
                     <div class="file-list-shell">
                         <div class="file-tree-panel file-tree-panel-full">
-                            <div class="file-tree-title">目录树</div>
+                            <div class="file-tree-title" data-i18n="目录树">目录树</div>
                             <div id="fileTree" class="file-tree file-tree-flat"></div>
                         </div>
                     </div>
@@ -96,55 +97,55 @@
                 <div class="workspace-panel">
                     <div class="workspace-hero">
                         <div>
-                            <div class="manage-title">一键同步</div>
-                            <div class="manage-subtitle">发现设备、选择方向和同步内容，目录树用于 Jar/脚本保存数据</div>
+                            <div class="manage-title" data-i18n="一键同步">一键同步</div>
+                            <div class="manage-subtitle" data-i18n="发现设备、选择方向和同步内容，目录树用于 Jar/脚本保存数据">发现设备、选择方向和同步内容，目录树用于 Jar/脚本保存数据</div>
                         </div>
-                        <button class="md-btn md-btn-filled" onclick="startSyncManage()" type="button">开始同步</button>
+                        <button class="md-btn md-btn-filled" onclick="startSyncManage()" type="button" data-i18n="开始同步">开始同步</button>
                     </div>
                     <div class="sync-grid">
                         <div class="manage-card sync-device-card">
                             <div class="card-line sync-device-head">
                                 <div>
-                                    <div class="manage-card-title">同步设备</div>
-                                    <div class="manage-subtitle">选择目标设备和同步方向</div>
+                                    <div class="manage-card-title" data-i18n="同步设备">同步设备</div>
+                                    <div class="manage-subtitle" data-i18n="选择目标设备和同步方向">选择目标设备和同步方向</div>
                                 </div>
                             </div>
                             <div class="sync-route">
-                                <div class="sync-node"><span class="node-role">本机</span><strong>当前设备</strong></div>
-                                <div class="sync-node"><span class="node-role">选中设备</span><strong id="syncTargetText">未选择</strong></div>
+                                <div class="sync-node"><span class="node-role" data-i18n="本机">本机</span><strong data-i18n="当前设备">当前设备</strong></div>
+                                <div class="sync-node"><span class="node-role" data-i18n="选中设备">选中设备</span><strong id="syncTargetText" data-i18n="未选择">未选择</strong></div>
                             </div>
                             <div class="segmented sync-mode">
-                                <button id="syncModePush" class="segment active" onclick="setSyncMode('push')" type="button">本机 → 远端</button>
-                                <button id="syncModePull" class="segment" onclick="setSyncMode('pull')" type="button">远端 → 本机</button>
+                                <button id="syncModePush" class="segment active" onclick="setSyncMode('push')" type="button" data-i18n="本机 → 远端">本机 → 远端</button>
+                                <button id="syncModePull" class="segment" onclick="setSyncMode('pull')" type="button" data-i18n="远端 → 本机">远端 → 本机</button>
                             </div>
                         </div>
                         <div class="manage-card sync-options-card">
                             <div class="card-line">
-                                <div class="manage-card-title">同步内容</div>
-                                <button class="file-action" onclick="toggleSyncSelection()" type="button" id="syncSelectBtn">取消全选</button>
+                                <div class="manage-card-title" data-i18n="同步内容">同步内容</div>
+                                <button class="file-action" onclick="toggleSyncSelection()" type="button" id="syncSelectBtn" data-i18n="取消全选">取消全选</button>
                             </div>
                             <div class="option-grid">
-                                <label class="option-check"><input id="syncOptConfig" type="checkbox" checked><span><strong>接口与站源列表</strong><small>接口配置、站源、直播源</small></span></label>
-                                <label class="option-check"><input id="syncOptSpider" type="checkbox" checked onchange="updateSyncPathsVisible()"><span><strong>Jar/脚本保存数据</strong><small>包含下方选中的同步目录</small></span></label>
-                                <label class="option-check"><input id="syncOptLoginState" type="checkbox" checked><span><strong>登录态</strong><small>学习到的 Cookie、Token 与登录状态文件</small></span></label>
-                                <label class="option-check"><input id="syncOptWebHome" type="checkbox" checked><span><strong>WebHome 主页数据</strong><small>WebHome 缓存与主页状态</small></span></label>
-                                <label class="option-check"><input id="syncOptSearch" type="checkbox" checked><span><strong>搜索记录</strong><small>关键词与热词</small></span></label>
-                                <label class="option-check"><input id="syncOptHistory" type="checkbox" checked><span><strong>观看记录</strong><small>播放历史与进度</small></span></label>
-                                <label class="option-check"><input id="syncOptKeep" type="checkbox" checked><span><strong>收藏数据</strong><small>收藏夹内容</small></span></label>
-                                <label class="option-check"><input id="syncOptSettings" type="checkbox"><span><strong>应用设置</strong><small>播放、渲染、代理等偏好</small></span></label>
+                                <label class="option-check"><input id="syncOptConfig" type="checkbox" checked><span><strong data-i18n="接口与站源列表">接口与站源列表</strong><small data-i18n="接口配置、站源、直播源">接口配置、站源、直播源</small></span></label>
+                                <label class="option-check"><input id="syncOptSpider" type="checkbox" checked onchange="updateSyncPathsVisible()"><span><strong data-i18n="Jar/脚本保存数据">Jar/脚本保存数据</strong><small data-i18n="包含下方选中的同步目录">包含下方选中的同步目录</small></span></label>
+                                <label class="option-check"><input id="syncOptLoginState" type="checkbox" checked><span><strong data-i18n="登录态">登录态</strong><small data-i18n="学习到的 Cookie、Token 与登录状态文件">学习到的 Cookie、Token 与登录状态文件</small></span></label>
+                                <label class="option-check"><input id="syncOptWebHome" type="checkbox" checked><span><strong data-i18n="WebHome 主页数据">WebHome 主页数据</strong><small data-i18n="WebHome 缓存与主页状态">WebHome 缓存与主页状态</small></span></label>
+                                <label class="option-check"><input id="syncOptSearch" type="checkbox" checked><span><strong data-i18n="搜索记录">搜索记录</strong><small data-i18n="关键词与热词">关键词与热词</small></span></label>
+                                <label class="option-check"><input id="syncOptHistory" type="checkbox" checked><span><strong data-i18n="观看记录">观看记录</strong><small data-i18n="播放历史与进度">播放历史与进度</small></span></label>
+                                <label class="option-check"><input id="syncOptKeep" type="checkbox" checked><span><strong data-i18n="收藏数据">收藏数据</strong><small data-i18n="收藏夹内容">收藏夹内容</small></span></label>
+                                <label class="option-check"><input id="syncOptSettings" type="checkbox"><span><strong data-i18n="应用设置">应用设置</strong><small data-i18n="播放、渲染、代理等偏好">播放、渲染、代理等偏好</small></span></label>
                             </div>
                         </div>
                     </div>
                     <div id="syncPathsPanel" class="manage-card sync-path-card">
                         <div class="card-line csp-json-head">
                             <div>
-                                <div class="manage-card-title">同步目录</div>
-                                <div class="manage-subtitle">默认包含 TV、TVBox、TVData，可自动识别已配置的本地接口包目录</div>
+                                <div class="manage-card-title" data-i18n="同步目录">同步目录</div>
+                                <div class="manage-subtitle" data-i18n="默认包含 TV、TVBox、TVData，可自动识别已配置的本地接口包目录">默认包含 TV、TVBox、TVData，可自动识别已配置的本地接口包目录</div>
                             </div>
                             <div class="card-actions">
-                                <button class="md-btn md-btn-tonal md-btn-compact" onclick="detectSyncPaths()" type="button">自动识别本地包</button>
-                                <button class="md-btn md-btn-tonal md-btn-compact" onclick="loadSyncManage(true)" type="button">刷新</button>
-                                <button class="md-btn md-btn-filled md-btn-compact" onclick="saveSyncPaths()" type="button">保存目录</button>
+                                <button class="md-btn md-btn-tonal md-btn-compact" onclick="detectSyncPaths()" type="button" data-i18n="自动识别本地包">自动识别本地包</button>
+                                <button class="md-btn md-btn-tonal md-btn-compact" onclick="loadSyncManage(true)" type="button" data-i18n="刷新">刷新</button>
+                                <button class="md-btn md-btn-filled md-btn-compact" onclick="saveSyncPaths()" type="button" data-i18n="保存目录">保存目录</button>
                             </div>
                         </div>
                         <div id="syncPathChips" class="chip-list"></div>
@@ -160,23 +161,23 @@
                 <div class="workspace-panel">
                     <div class="workspace-hero login-state-hero">
                         <div class="workspace-hero-main">
-                            <div class="manage-title">登录态学习</div>
-                            <div class="manage-subtitle" id="loginStateSummary">读取中</div>
+                            <div class="manage-title" data-i18n="登录态学习">登录态学习</div>
+                            <div class="manage-subtitle" id="loginStateSummary" data-i18n="读取中">读取中</div>
                         </div>
                         <div class="hero-actions login-state-actions">
-                            <button id="loginStateLearnBtn" class="md-btn md-btn-filled" onclick="toggleLoginStateLearning()" type="button">开始学习</button>
-                            <button class="md-btn md-btn-tonal" onclick="loadLoginStateManage(true)" type="button">刷新</button>
+                            <button id="loginStateLearnBtn" class="md-btn md-btn-filled" onclick="toggleLoginStateLearning()" type="button" data-i18n="开始学习">开始学习</button>
+                            <button class="md-btn md-btn-tonal" onclick="loadLoginStateManage(true)" type="button" data-i18n="刷新">刷新</button>
                         </div>
                     </div>
                     <div class="login-state-body">
                         <div class="manage-card">
                             <div class="card-line">
                                 <div>
-                                    <div class="manage-card-title">已确认路径</div>
-                                    <div class="manage-subtitle">一键同步只会同步这里已确认的文件或目录</div>
+                                    <div class="manage-card-title" data-i18n="已确认路径">已确认路径</div>
+                                    <div class="manage-subtitle" data-i18n="一键同步只会同步这里已确认的文件或目录">一键同步只会同步这里已确认的文件或目录</div>
                                 </div>
                                 <div class="card-actions">
-                                    <button class="md-btn md-btn-filled md-btn-compact" onclick="saveLoginStatePaths()" type="button">保存路径</button>
+                                    <button class="md-btn md-btn-filled md-btn-compact" onclick="saveLoginStatePaths()" type="button" data-i18n="保存路径">保存路径</button>
                                 </div>
                             </div>
                             <div id="loginStateLearned" class="login-file-list"></div>
@@ -184,8 +185,8 @@
                         <div class="manage-card">
                             <div class="card-line">
                                 <div>
-                                    <div class="manage-card-title">待确认</div>
-                                    <div class="manage-subtitle">只显示还没有确认的学习候选，先查看内容再决定是否同步</div>
+                                    <div class="manage-card-title" data-i18n="待确认">待确认</div>
+                                    <div class="manage-subtitle" data-i18n="只显示还没有确认的学习候选，先查看内容再决定是否同步">只显示还没有确认的学习候选，先查看内容再决定是否同步</div>
                                 </div>
                             </div>
                             <div id="loginStatePending" class="login-file-list"></div>
@@ -193,20 +194,20 @@
                         <div class="manage-card">
                             <div class="card-line">
                                 <div>
-                                    <div class="manage-card-title">路径管理</div>
-                                    <div class="manage-subtitle">展开目录树，勾选需要同步的登录态文件或目录</div>
+                                    <div class="manage-card-title" data-i18n="路径管理">路径管理</div>
+                                    <div class="manage-subtitle" data-i18n="展开目录树，勾选需要同步的登录态文件或目录">展开目录树，勾选需要同步的登录态文件或目录</div>
                                 </div>
                                 <div class="card-actions">
-                                    <button id="loginStateRevealBtn" class="md-btn md-btn-tonal md-btn-compact" onclick="revealLoginStatePending()" type="button">显示待确认</button>
+                                    <button id="loginStateRevealBtn" class="md-btn md-btn-tonal md-btn-compact" onclick="revealLoginStatePending()" type="button" data-i18n="显示待确认">显示待确认</button>
                                 </div>
                             </div>
                             <div class="login-tree-grid">
                                 <div class="login-tree-panel">
-                                    <div class="login-tree-title">App 私有目录</div>
+                                    <div class="login-tree-title" data-i18n="App 私有目录">App 私有目录</div>
                                     <div id="loginStateTreeApp" class="login-tree"></div>
                                 </div>
                                 <div class="login-tree-panel">
-                                    <div class="login-tree-title">共享存储</div>
+                                    <div class="login-tree-title" data-i18n="共享存储">共享存储</div>
                                     <div id="loginStateTreeSdcard" class="login-tree"></div>
                                 </div>
                             </div>
@@ -214,8 +215,8 @@
                         <div class="manage-card">
                             <div class="card-line">
                                 <div>
-                                    <div class="manage-card-title">最近学习结果</div>
-                                    <div class="manage-subtitle">按学习期间发生变化的文件记录，保留识别原因和置信度</div>
+                                    <div class="manage-card-title" data-i18n="最近学习结果">最近学习结果</div>
+                                    <div class="manage-subtitle" data-i18n="按学习期间发生变化的文件记录，保留识别原因和置信度">按学习期间发生变化的文件记录，保留识别原因和置信度</div>
                                 </div>
                             </div>
                             <div id="loginStateFindings" class="login-file-list findings-list"></div>
@@ -228,25 +229,25 @@
                 <input type="file" id="csp_file_uploader" accept=".html,.htm,.txt,.json,.js" onchange="onCspFileSelected()" />
                 <div class="manage-header">
                     <div>
-                        <div class="manage-title">站点注入</div>
-                        <div class="manage-subtitle" id="cspSummary">读取中</div>
+                        <div class="manage-title" data-i18n="站点注入">站点注入</div>
+                        <div class="manage-subtitle" id="cspSummary" data-i18n="读取中">读取中</div>
                     </div>
                     <div class="hero-actions">
-                        <button class="md-btn md-btn-tonal" onclick="addCspItem('webHome')" type="button">新增</button>
-                        <button class="md-btn md-btn-filled" onclick="saveCspManage()" type="button">保存</button>
+                        <button class="md-btn md-btn-tonal" onclick="addCspItem('webHome')" type="button" data-i18n="新增">新增</button>
+                        <button class="md-btn md-btn-filled" onclick="saveCspManage()" type="button" data-i18n="保存">保存</button>
                     </div>
                 </div>
                 <div class="csp-editor-tabs">
                     <div class="segmented">
-                        <button id="cspModeForm" class="segment active" onclick="setCspMode('form')" type="button">表单</button>
+                        <button id="cspModeForm" class="segment active" onclick="setCspMode('form')" type="button" data-i18n="表单">表单</button>
                         <button id="cspModeJson" class="segment" onclick="setCspMode('json')" type="button">JSON</button>
                     </div>
                 </div>
                 <div id="cspFormPanel" class="csp-mode-panel">
                     <div class="manage-card manage-form-card">
-                        <label class="check-row"><input id="cspEnabled" type="checkbox" onchange="updateCspGlobal()"><span>启用站点注入</span></label>
+                        <label class="check-row"><input id="cspEnabled" type="checkbox" onchange="updateCspGlobal()"><span data-i18n="启用站点注入">启用站点注入</span></label>
                         <div class="field-row compact insert-row">
-                            <label class="field-label">插入位置</label>
+                            <label class="field-label" data-i18n="插入位置">插入位置</label>
                             <button class="step-btn" onclick="stepCspInsert(-1)" type="button">-</button>
                             <span id="cspInsertText" class="insert-value">1</span>
                             <button class="step-btn" onclick="stepCspInsert(1)" type="button">+</button>
@@ -258,10 +259,10 @@
                     <div class="manage-card csp-json-card">
                         <div class="card-line csp-json-head">
                             <div>
-                                <div class="manage-card-title">JSON 配置</div>
-                                <div class="manage-subtitle">保存时按 JSON 生效</div>
+                                <div class="manage-card-title" data-i18n="JSON 配置">JSON 配置</div>
+                                <div class="manage-subtitle" data-i18n="保存时按 JSON 生效">保存时按 JSON 生效</div>
                             </div>
-                            <button class="md-btn md-btn-tonal md-btn-compact" onclick="formatCspJson()" type="button">格式化</button>
+                            <button class="md-btn md-btn-tonal md-btn-compact" onclick="formatCspJson()" type="button" data-i18n="格式化">格式化</button>
                         </div>
                         <textarea id="cspRaw" class="code-area" spellcheck="false"></textarea>
                     </div>
@@ -272,35 +273,35 @@
                 <div class="workspace-panel">
                     <div class="workspace-hero proxy-hero">
                         <div class="workspace-hero-main">
-                            <div class="manage-title">壳代理 Proxy</div>
-                            <div class="manage-subtitle" id="proxySummary">读取中</div>
+                            <div class="manage-title" data-i18n="壳代理 Proxy">壳代理 Proxy</div>
+                            <div class="manage-subtitle" id="proxySummary" data-i18n="读取中">读取中</div>
                         </div>
-                        <button class="md-btn md-btn-filled proxy-save-btn" onclick="saveProxyManage()" type="button">保存</button>
+                        <button class="md-btn md-btn-filled proxy-save-btn" onclick="saveProxyManage()" type="button" data-i18n="保存">保存</button>
                     </div>
                     <div class="manage-card manage-form-card proxy-form-card">
                         <div class="card-line proxy-control-line">
-                            <button id="proxyEnabled" class="toggle-pill on" onclick="toggleProxyEnabled()" type="button">启用</button>
+                            <button id="proxyEnabled" class="toggle-pill on" onclick="toggleProxyEnabled()" type="button" data-i18n="启用">启用</button>
                             <div class="segmented">
-                                <button id="proxyModeForm" class="segment active" onclick="setProxyMode('form')" type="button">表单</button>
-                                <button id="proxyModeText" class="segment" onclick="setProxyMode('text')" type="button">文本</button>
+                                <button id="proxyModeForm" class="segment active" onclick="setProxyMode('form')" type="button" data-i18n="表单">表单</button>
+                                <button id="proxyModeText" class="segment" onclick="setProxyMode('text')" type="button" data-i18n="文本">文本</button>
                             </div>
                         </div>
-                        <label class="form-label" for="proxyUrl">默认代理地址</label>
-                        <input id="proxyUrl" class="md-input" type="text" placeholder="例如 socks5://127.0.0.1:9978" />
+                        <label class="form-label" for="proxyUrl" data-i18n="默认代理地址">默认代理地址</label>
+                        <input id="proxyUrl" class="md-input" type="text" placeholder="例如 socks5://127.0.0.1:9978" data-i18n-placeholder="例如 socks5://127.0.0.1:9978" />
                         <div id="proxyFormPanel" class="proxy-rule-panel">
                             <div class="card-line proxy-rule-title-line">
-                                <div class="manage-card-title">代理规则</div>
+                                <div class="manage-card-title" data-i18n="代理规则">代理规则</div>
                                 <div class="card-actions">
-                                    <button class="md-btn md-btn-tonal md-btn-compact" onclick="showProxySuggestDialog()" type="button">自动建议</button>
-                                    <button class="md-btn md-btn-tonal md-btn-compact" onclick="showProxyRecognizeDialog()" type="button">自动识别</button>
-                                    <button class="md-btn md-btn-tonal md-btn-compact" onclick="addProxyRule()" type="button">新增规则</button>
+                                    <button class="md-btn md-btn-tonal md-btn-compact" onclick="showProxySuggestDialog()" type="button" data-i18n="自动建议">自动建议</button>
+                                    <button class="md-btn md-btn-tonal md-btn-compact" onclick="showProxyRecognizeDialog()" type="button" data-i18n="自动识别">自动识别</button>
+                                    <button class="md-btn md-btn-tonal md-btn-compact" onclick="addProxyRule()" type="button" data-i18n="新增规则">新增规则</button>
                                 </div>
                             </div>
                             <div id="proxyRuleList" class="proxy-rule-list"></div>
                         </div>
                         <div id="proxyTextPanel" class="proxy-text-panel">
-                            <label class="form-label" for="proxyRules">JSON 或行文本规则</label>
-                            <textarea id="proxyRules" class="code-area" spellcheck="false" placeholder="每行一条规则：域名 代理地址&#10;也支持 JSON：{&quot;proxy&quot;:[{&quot;hosts&quot;:[&quot;*&quot;],&quot;urls&quot;:[&quot;socks5://127.0.0.1:9978&quot;]}]}"></textarea>
+                            <label class="form-label" for="proxyRules" data-i18n="JSON 或行文本规则">JSON 或行文本规则</label>
+                            <textarea id="proxyRules" class="code-area" spellcheck="false" placeholder="每行一条规则：域名 代理地址&#10;也支持 JSON：{&quot;proxy&quot;:[{&quot;hosts&quot;:[&quot;*&quot;],&quot;urls&quot;:[&quot;socks5://127.0.0.1:9978&quot;]}]}" data-i18n-placeholder="每行一条规则：域名 代理地址&amp;#10;也支持 JSON：{&amp;quot;proxy&amp;quot;:[{&amp;quot;hosts&amp;quot;:[&amp;quot;*&amp;quot;],&amp;quot;urls&amp;quot;:[&amp;quot;socks5://127.0.0.1:9978&amp;quot;]}]}"></textarea>
                         </div>
                     </div>
                 </div>
@@ -310,18 +311,18 @@
                 <div class="workspace-panel configs-view">
                     <div class="workspace-hero">
                         <div class="workspace-hero-main">
-                            <div class="manage-title">接口配置</div>
-                            <div class="manage-subtitle" id="configsSummary">读取中</div>
+                            <div class="manage-title" data-i18n="接口配置">接口配置</div>
+                            <div class="manage-subtitle" id="configsSummary" data-i18n="读取中">读取中</div>
                         </div>
                         <div class="hero-actions">
-                            <button class="md-btn md-btn-filled" onclick="showConfigDialog()" type="button">新增接口</button>
+                            <button class="md-btn md-btn-filled" onclick="showConfigDialog()" type="button" data-i18n="新增接口">新增接口</button>
                         </div>
                     </div>
                     <div class="config-toolbar">
                         <div class="segmented">
-                            <button id="configFilterVod" class="segment active" onclick="setConfigFilter(0)" type="button">影视</button>
-                            <button id="configFilterLive" class="segment" onclick="setConfigFilter(1)" type="button">直播</button>
-                            <button id="configFilterWall" class="segment" onclick="setConfigFilter(2)" type="button">壁纸</button>
+                            <button id="configFilterVod" class="segment active" onclick="setConfigFilter(0)" type="button" data-i18n="影视">影视</button>
+                            <button id="configFilterLive" class="segment" onclick="setConfigFilter(1)" type="button" data-i18n="直播">直播</button>
+                            <button id="configFilterWall" class="segment" onclick="setConfigFilter(2)" type="button" data-i18n="壁纸">壁纸</button>
                         </div>
                     </div>
                     <div id="configList" class="config-list"></div>
@@ -331,15 +332,15 @@
             <section id="viewSearch" class="manage-view">
                 <div class="manage-header">
                     <div>
-                        <div class="manage-title" id="searchTitle">本机搜索</div>
-                        <div class="manage-subtitle" id="searchSubtitle">让当前 App 打开搜索结果页</div>
+                        <div class="manage-title" id="searchTitle" data-i18n="本机搜索">本机搜索</div>
+                        <div class="manage-subtitle" id="searchSubtitle" data-i18n="让当前 App 打开搜索结果页">让当前 App 打开搜索结果页</div>
                     </div>
                 </div>
                 <div class="manage-card action-panel">
-                    <label class="form-label" for="remoteKeyword">搜索关键词</label>
+                    <label class="form-label" for="remoteKeyword" data-i18n="搜索关键词">搜索关键词</label>
                     <div class="action-row">
-                        <input id="remoteKeyword" class="md-input" type="search" placeholder="输入片名、演员或关键词" />
-                        <button class="md-btn md-btn-filled" onclick="remoteSearch()" type="button">搜索</button>
+                        <input id="remoteKeyword" class="md-input" type="search" placeholder="输入片名、演员或关键词" data-i18n-placeholder="输入片名、演员或关键词" />
+                        <button class="md-btn md-btn-filled" onclick="remoteSearch()" type="button" data-i18n="搜索">搜索</button>
                     </div>
                     <div id="searchHint" class="search-hint"></div>
                     <div id="searchResult" class="search-result"></div>
@@ -349,105 +350,105 @@
             <section id="viewPush" class="manage-view">
                 <div class="manage-header">
                     <div>
-                        <div class="manage-title" id="pushTitle">本机推送</div>
-                        <div class="manage-subtitle" id="pushSubtitle">把播放地址推送到当前 App</div>
+                        <div class="manage-title" id="pushTitle" data-i18n="本机推送">本机推送</div>
+                        <div class="manage-subtitle" id="pushSubtitle" data-i18n="把播放地址推送到当前 App">把播放地址推送到当前 App</div>
                     </div>
                 </div>
                 <div class="manage-card action-panel">
-                    <label class="form-label" for="remotePushUrl">播放地址</label>
+                    <label class="form-label" for="remotePushUrl" data-i18n="播放地址">播放地址</label>
                     <div class="action-row">
-                        <input id="remotePushUrl" class="md-input" type="url" placeholder="http(s)、magnet、ed2k 或其他可播放地址" />
-                        <button class="md-btn md-btn-filled" onclick="remotePush()" type="button">推送</button>
+                        <input id="remotePushUrl" class="md-input" type="url" placeholder="http(s)、magnet、ed2k 或其他可播放地址" data-i18n-placeholder="http(s)、magnet、ed2k 或其他可播放地址" />
+                        <button class="md-btn md-btn-filled" onclick="remotePush()" type="button" data-i18n="推送">推送</button>
                     </div>
                 </div>
             </section>
         </main>
 
         <nav class="md-nav-bar manage-nav">
-            <button id="navFiles" class="md-nav-item active" onclick="showManageView('files')"><span class="md-nav-label">文件</span></button>
-            <button id="navSync" class="md-nav-item" onclick="showManageView('sync')"><span class="md-nav-label">同步</span></button>
-            <button id="navLoginState" class="md-nav-item" onclick="showManageView('loginState')"><span class="md-nav-label">登录态</span></button>
-            <button id="navCsp" class="md-nav-item" onclick="showManageView('csp')"><span class="md-nav-label">站点</span></button>
+            <button id="navFiles" class="md-nav-item active" onclick="showManageView('files')"><span class="md-nav-label" data-i18n="文件">文件</span></button>
+            <button id="navSync" class="md-nav-item" onclick="showManageView('sync')"><span class="md-nav-label" data-i18n="同步">同步</span></button>
+            <button id="navLoginState" class="md-nav-item" onclick="showManageView('loginState')"><span class="md-nav-label" data-i18n="登录态">登录态</span></button>
+            <button id="navCsp" class="md-nav-item" onclick="showManageView('csp')"><span class="md-nav-label" data-i18n="站点">站点</span></button>
             <button id="navProxy" class="md-nav-item" onclick="showManageView('proxy')"><span class="md-nav-label">Proxy</span></button>
-            <button id="navConfigs" class="md-nav-item" onclick="showManageView('configs')"><span class="md-nav-label">接口</span></button>
-            <button id="navSearch" class="md-nav-item" onclick="showManageView('search')"><span class="md-nav-label">搜索</span></button>
-            <button id="navPush" class="md-nav-item" onclick="showManageView('push')"><span class="md-nav-label">推送</span></button>
+            <button id="navConfigs" class="md-nav-item" onclick="showManageView('configs')"><span class="md-nav-label" data-i18n="接口">接口</span></button>
+            <button id="navSearch" class="md-nav-item" onclick="showManageView('search')"><span class="md-nav-label" data-i18n="搜索">搜索</span></button>
+            <button id="navPush" class="md-nav-item" onclick="showManageView('push')"><span class="md-nav-label" data-i18n="推送">推送</span></button>
         </nav>
     </div>
 
     <div id="fileInfoDialog" class="md-dialog-overlay">
         <div class="md-dialog">
-            <div class="md-dialog-title">文件路径</div>
+            <div class="md-dialog-title" data-i18n="文件路径">文件路径</div>
             <div class="md-dialog-body" id="fileUrl"></div>
             <div class="md-dialog-actions">
-                <button onclick="closeDialog('fileInfoDialog')" class="md-dialog-btn">关闭</button>
-                <button onclick="downloadFile()" class="md-dialog-btn">下载</button>
+                <button onclick="closeDialog('fileInfoDialog')" class="md-dialog-btn" data-i18n="关闭">关闭</button>
+                <button onclick="downloadFile()" class="md-dialog-btn" data-i18n="下载">下载</button>
             </div>
         </div>
     </div>
     <div id="uploadTip" class="md-dialog-overlay">
         <div class="md-dialog">
-            <div class="md-dialog-title">确认上传？</div>
+            <div class="md-dialog-title" data-i18n="确认上传？">确认上传？</div>
             <div class="md-dialog-body" id="uploadTipContent"></div>
             <div class="md-dialog-actions">
-                <button onclick="confirmUpload(0)" class="md-dialog-btn">取消</button>
-                <button onclick="confirmUpload(1)" class="md-dialog-btn">确定</button>
+                <button onclick="confirmUpload(0)" class="md-dialog-btn" data-i18n="取消">取消</button>
+                <button onclick="confirmUpload(1)" class="md-dialog-btn" data-i18n="确定">确定</button>
             </div>
         </div>
     </div>
     <div id="newFolder" class="md-dialog-overlay">
         <div class="md-dialog">
-            <div class="md-dialog-title">新增目录</div>
-            <div class="md-dialog-body"><input id="newFolderContent" class="md-input" type="text" placeholder="请输入目录名称" /></div>
+            <div class="md-dialog-title" data-i18n="新增目录">新增目录</div>
+            <div class="md-dialog-body"><input id="newFolderContent" class="md-input" type="text" placeholder="请输入目录名称" data-i18n-placeholder="请输入目录名称" /></div>
             <div class="md-dialog-actions">
-                <button onclick="confirmNewFolder(0)" class="md-dialog-btn">取消</button>
-                <button onclick="confirmNewFolder(1)" class="md-dialog-btn">确定</button>
+                <button onclick="confirmNewFolder(0)" class="md-dialog-btn" data-i18n="取消">取消</button>
+                <button onclick="confirmNewFolder(1)" class="md-dialog-btn" data-i18n="确定">确定</button>
             </div>
         </div>
     </div>
     <div id="delFolder" class="md-dialog-overlay">
         <div class="md-dialog">
-            <div class="md-dialog-title">删除目录</div>
+            <div class="md-dialog-title" data-i18n="删除目录">删除目录</div>
             <div class="md-dialog-body" id="delFolderContent"></div>
             <div class="md-dialog-actions">
-                <button onclick="confirmDelFolder(0)" class="md-dialog-btn">取消</button>
-                <button onclick="confirmDelFolder(1)" class="md-dialog-btn error">删除</button>
+                <button onclick="confirmDelFolder(0)" class="md-dialog-btn" data-i18n="取消">取消</button>
+                <button onclick="confirmDelFolder(1)" class="md-dialog-btn error" data-i18n="删除">删除</button>
             </div>
         </div>
     </div>
     <div id="delFile" class="md-dialog-overlay">
         <div class="md-dialog">
-            <div class="md-dialog-title">删除文件</div>
+            <div class="md-dialog-title" data-i18n="删除文件">删除文件</div>
             <div class="md-dialog-body" id="delFileContent"></div>
             <div class="md-dialog-actions">
-                <button onclick="confirmDelFile(0)" class="md-dialog-btn">取消</button>
-                <button onclick="confirmDelFile(1)" class="md-dialog-btn error">删除</button>
+                <button onclick="confirmDelFile(0)" class="md-dialog-btn" data-i18n="取消">取消</button>
+                <button onclick="confirmDelFile(1)" class="md-dialog-btn error" data-i18n="删除">删除</button>
             </div>
         </div>
     </div>
     <div id="cspCodeDialog" class="md-dialog-overlay">
         <div class="md-dialog editor-dialog">
-            <div class="md-dialog-title">WebHome 代码</div>
-            <div class="md-dialog-body"><textarea id="cspCodeContent" class="code-area modal-code" spellcheck="false" placeholder="粘贴 HTML 代码"></textarea></div>
+            <div class="md-dialog-title" data-i18n="WebHome 代码">WebHome 代码</div>
+            <div class="md-dialog-body"><textarea id="cspCodeContent" class="code-area modal-code" spellcheck="false" placeholder="粘贴 HTML 代码" data-i18n-placeholder="粘贴 HTML 代码"></textarea></div>
             <div class="md-dialog-actions">
-                <button onclick="confirmCspCode(0)" class="md-dialog-btn">取消</button>
-                <button onclick="confirmCspCode(1)" class="md-dialog-btn">确定</button>
+                <button onclick="confirmCspCode(0)" class="md-dialog-btn" data-i18n="取消">取消</button>
+                <button onclick="confirmCspCode(1)" class="md-dialog-btn" data-i18n="确定">确定</button>
             </div>
         </div>
     </div>
     <div id="cspLinkDialog" class="md-dialog-overlay">
         <div class="md-dialog">
-            <div class="md-dialog-title">WebHome 链接</div>
+            <div class="md-dialog-title" data-i18n="WebHome 链接">WebHome 链接</div>
             <div class="md-dialog-body"><input id="cspLinkContent" class="md-input" type="url" placeholder="https://example.com/nostr.html" /></div>
             <div class="md-dialog-actions">
-                <button onclick="confirmCspLink(0)" class="md-dialog-btn">取消</button>
-                <button onclick="confirmCspLink(1)" class="md-dialog-btn">确定</button>
+                <button onclick="confirmCspLink(0)" class="md-dialog-btn" data-i18n="取消">取消</button>
+                <button onclick="confirmCspLink(1)" class="md-dialog-btn" data-i18n="确定">确定</button>
             </div>
         </div>
     </div>
     <div id="loginStateEditorDialog" class="md-dialog-overlay">
         <div class="md-dialog editor-dialog">
-            <div class="md-dialog-title">登录态文件</div>
+            <div class="md-dialog-title" data-i18n="登录态文件">登录态文件</div>
             <div class="md-dialog-body">
                 <div id="loginStatePath" class="file-path"></div>
                 <div id="loginStatePreviewMeta" class="dialog-hint file-preview-meta"></div>
@@ -455,60 +456,71 @@
                 <textarea id="loginStateContent" class="code-area modal-code scroll-code" spellcheck="false" wrap="off"></textarea>
             </div>
             <div class="md-dialog-actions">
-                <button onclick="closeDialog('loginStateEditorDialog')" class="md-dialog-btn">取消</button>
-                <button id="loginStateSaveBtn" onclick="saveLoginStateFile()" class="md-dialog-btn">保存</button>
+                <button onclick="closeDialog('loginStateEditorDialog')" class="md-dialog-btn" data-i18n="取消">取消</button>
+                <button id="loginStateSaveBtn" onclick="saveLoginStateFile()" class="md-dialog-btn" data-i18n="保存">保存</button>
             </div>
         </div>
     </div>
     <div id="proxySuggestDialog" class="md-dialog-overlay">
         <div class="md-dialog proxy-suggest-dialog">
-            <div class="md-dialog-title">自动建议</div>
+            <div class="md-dialog-title" data-i18n="自动建议">自动建议</div>
             <div class="md-dialog-body">
-                <div class="dialog-hint">选择站点后自动提取可代理域名，并追加到当前规则。</div>
+                <div class="dialog-hint" data-i18n="选择站点后自动提取可代理域名，并追加到当前规则。">选择站点后自动提取可代理域名，并追加到当前规则。</div>
                 <div id="proxySuggestList" class="proxy-suggest-list"></div>
             </div>
             <div class="md-dialog-actions">
-                <button onclick="closeDialog('proxySuggestDialog')" class="md-dialog-btn">关闭</button>
+                <button onclick="closeDialog('proxySuggestDialog')" class="md-dialog-btn" data-i18n="关闭">关闭</button>
             </div>
         </div>
     </div>
     <div id="proxyRecognizeDialog" class="md-dialog-overlay">
         <div class="md-dialog proxy-suggest-dialog proxy-recognize-dialog">
-            <div class="md-dialog-title">自动识别 Proxy</div>
+            <div class="md-dialog-title" data-i18n="自动识别 Proxy">自动识别 Proxy</div>
             <div class="md-dialog-body">
-                <div class="dialog-hint">粘贴完整配置、proxy 片段、规则数组或单个规则对象，识别后追加到当前规则。</div>
-                <textarea id="proxyRecognizeInput" class="code-area" spellcheck="false" placeholder="例如：&quot;proxy&quot;: [{&quot;hosts&quot;:[&quot;github.com&quot;],&quot;urls&quot;:[&quot;socks5://127.0.0.1:20172&quot;]}],"></textarea>
+                <div class="dialog-hint" data-i18n="粘贴完整配置、proxy 片段、规则数组或单个规则对象，识别后追加到当前规则。">粘贴完整配置、proxy 片段、规则数组或单个规则对象，识别后追加到当前规则。</div>
+                <textarea id="proxyRecognizeInput" class="code-area" spellcheck="false" placeholder="例如：&quot;proxy&quot;: [{&quot;hosts&quot;:[&quot;github.com&quot;],&quot;urls&quot;:[&quot;socks5://127.0.0.1:20172&quot;]}]," data-i18n-placeholder="例如：&amp;quot;proxy&amp;quot;: [{&amp;quot;hosts&amp;quot;:[&amp;quot;github.com&amp;quot;],&amp;quot;urls&amp;quot;:[&amp;quot;socks5://127.0.0.1:20172&amp;quot;]}],"></textarea>
             </div>
             <div class="md-dialog-actions">
-                <button onclick="closeDialog('proxyRecognizeDialog')" class="md-dialog-btn">取消</button>
-                <button onclick="applyProxyRecognize()" class="md-dialog-btn">识别并添加</button>
+                <button onclick="closeDialog('proxyRecognizeDialog')" class="md-dialog-btn" data-i18n="取消">取消</button>
+                <button onclick="applyProxyRecognize()" class="md-dialog-btn" data-i18n="识别并添加">识别并添加</button>
             </div>
         </div>
     </div>
     <div id="configDialog" class="md-dialog-overlay">
         <div class="md-dialog config-dialog">
-            <div class="md-dialog-title" id="configDialogTitle">新增接口</div>
+            <div class="md-dialog-title" id="configDialogTitle" data-i18n="新增接口">新增接口</div>
             <div class="md-dialog-body config-dialog-body">
                 <div id="configTypeRow">
-                    <label class="form-label" for="configType">类型</label>
+                    <label class="form-label" for="configType" data-i18n="类型">类型</label>
                     <select id="configType" class="md-input">
-                        <option value="0">影视</option>
-                        <option value="1">直播</option>
-                        <option value="2">壁纸</option>
+                        <option value="0" data-i18n="影视">影视</option>
+                        <option value="1" data-i18n="直播">直播</option>
+                        <option value="2" data-i18n="壁纸">壁纸</option>
                     </select>
                 </div>
-                <label class="form-label" for="configName">名称</label>
-                <input id="configName" class="md-input" type="text" placeholder="可选，留空时显示接口地址" />
-                <label class="form-label" for="configUrl">接口地址</label>
+                <label class="form-label" for="configName" data-i18n="名称">名称</label>
+                <input id="configName" class="md-input" type="text" placeholder="可选，留空时显示接口地址" data-i18n-placeholder="可选，留空时显示接口地址" />
+                <label class="form-label" for="configUrl" data-i18n="接口地址">接口地址</label>
                 <div class="config-url-actions">
-                    <input type="file" id="config_file_uploader" onchange="onConfigLocalFileSelected()" />
-                    <button class="md-btn md-btn-tonal md-btn-compact" onclick="chooseConfigLocalFile()" type="button">选择本地文件</button>
+                    <button class="md-btn md-btn-tonal md-btn-compact" onclick="chooseConfigLocalFile()" type="button" data-i18n="选择本地文件">选择本地文件</button>
                 </div>
-                <textarea id="configUrl" class="code-area compact-code" spellcheck="false" placeholder="http(s)、file、assets 或本地路径"></textarea>
+                <textarea id="configUrl" class="code-area compact-code" spellcheck="false" placeholder="http(s)、file、assets 或本地路径" data-i18n-placeholder="http(s)、file、assets 或本地路径"></textarea>
             </div>
             <div class="md-dialog-actions">
-                <button onclick="closeDialog('configDialog')" class="md-dialog-btn">取消</button>
-                <button onclick="saveConfigDialog()" class="md-dialog-btn">保存</button>
+                <button onclick="closeDialog('configDialog')" class="md-dialog-btn" data-i18n="取消">取消</button>
+                <button onclick="saveConfigDialog()" class="md-dialog-btn" data-i18n="保存">保存</button>
+            </div>
+        </div>
+    </div>
+    <!-- Dialog: 选择本地文件（APK 设备目录树） -->
+    <div id="deviceFilePicker" class="md-dialog-overlay">
+        <div class="md-dialog picker-dialog">
+            <div class="md-dialog-title" data-i18n="选择本地文件">选择本地文件</div>
+            <div class="picker-path" id="pickerPath">/</div>
+            <div class="picker-list" id="pickerList"></div>
+            <div class="md-dialog-actions">
+                <button onclick="closeDialog('deviceFilePicker')" class="md-dialog-btn" data-i18n="取消">取消</button>
+                <button onclick="confirmDeviceFilePicker()" class="md-dialog-btn" data-i18n="确定">确定</button>
             </div>
         </div>
     </div>
