@@ -129,7 +129,11 @@ public abstract class AppDatabase extends RoomDatabase {
                     } catch (Exception e) {
                         SpiderDebug.log("backup", "local create failed error=%s", e.getMessage());
                         SpiderDebug.log("backup", e);
-                        App.post(callback::error);
+                        App.post(() -> {
+                            callback.error();
+                            // 通用“备份失败”之外把真实原因带出来，便于定位（磁盘/权限/数据为空等）。
+                            Notify.show("backup: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
+                        });
                     } finally {
                         Path.clear(temporary);
                     }

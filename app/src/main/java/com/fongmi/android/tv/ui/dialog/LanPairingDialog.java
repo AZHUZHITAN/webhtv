@@ -243,15 +243,27 @@ public final class LanPairingDialog {
             }
         }
         Manager manager = new Manager();
-        generate.setOnClickListener(view -> manager.run(() -> {
+        // 生成配对码是纯内存操作（不落盘、不访问网络），同步执行：
+        // 不经过后台线程与主线程回调链，遥控 OK 一次必出结果，杜绝任何“按了没反应”。
+        generate.setOnClickListener(view -> {
             if (fingerprint().isEmpty()) {
                 Server.get().start();
-                return new Result(null, true, 0);
+                status.setText(R.string.lan_pairing_preparing);
+                return;
             }
             String issued = LanPeers.get().issuePairingCode();
-            // 拿不到配对码（内核意外关闭等）必须给出可见提示，不能静默返回让用户以为按钮失灵。
-            return new Result(issued, issued == null, 0);
-        }));
+            if (issued == null) {
+                status.setText(R.string.lan_pairing_preparing);
+                return;
+            }
+            code.setText(context.getString(R.string.lan_pairing_code, issued));
+            digest.setText(context.getString(R.string.lan_pairing_fingerprint, LanRemotePairDialog.grouped(fingerprint())));
+            code.setVisibility(View.VISIBLE);
+            digest.setVisibility(View.VISIBLE);
+            // 配对码/指纹不在焦点链上：出现后滚到指纹底部进入可视区，避免被弹窗裁切。
+            scroll.post(() -> scroll.smoothScrollTo(0,
+                    Math.max(0, digest.getBottom() + ResUtil.dp2px(12) - scroll.getHeight())));
+        });
         revokeAll.setOnClickListener(view -> manager.confirm(context.getString(R.string.lan_pairing_revoke_all_confirm), null));
         manager.run(() -> null);
     }
@@ -317,6 +329,13 @@ public final class LanPairingDialog {
      */
     private static boolean dpadScroll(CustomNestedScrollView scroll, View focused, int keyCode, KeyEvent event) {
         if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+        // 保险：个别 ROM 上弹窗内按键焦点在位但确认键不触发 performClick，这里对按钮类
+        // 焦点直接派发点击并消费事件（监听器先于框架默认处理，不会双触发）。
+        if ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER)
+                && focused instanceof MaterialButton) {
+            focused.performClick();
+            return true;
+        }
         int direction = keyCode == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : keyCode == KeyEvent.KEYCODE_DPAD_UP ? -1 : 0;
         if (direction == 0) return false;
         int nextId = direction > 0 ? focused.getNextFocusDownId() : focused.getNextFocusUpId();

@@ -45,6 +45,17 @@ public final class ApkInstaller {
             openCompat(file);
             return;
         }
+        // 电视 / 盒子端：部分 ROM 的 PackageInstaller 会话确认页点击“确定”后直接返回、
+        // 安装从未执行（表现为升级后仍是旧版）。上游 Silent1566/webhtv 的方式是
+        // ACTION_VIEW 直接拉起系统安装器，TV 端优先走该路径；无处理器时再回退会话安装。
+        // 手机端保持会话优先：MIUI 纯净模式拦截 ACTION_VIEW 且无任何回执，需要会话状态回传。
+        if (com.fongmi.android.tv.utils.Util.isLeanback()) {
+            try {
+                FileUtil.openFile(file);
+                return;
+            } catch (Exception ignored) {
+            }
+        }
         try {
             installSession(context, file);
         } catch (Exception e) {

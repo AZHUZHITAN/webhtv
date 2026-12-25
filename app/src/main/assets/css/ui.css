@@ -298,7 +298,7 @@ body.manage-page.local-mode .remote-only {
 }
 
 .status-pill.warn {
-    background: var(--webhtv-on-warning-container);
+    background: var(--webhtv-warning-container);
     color: var(--webhtv-on-warning-container);
 }
 

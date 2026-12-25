@@ -6,6 +6,7 @@ import com.fongmi.android.tv.api.config.VodConfig;
 import com.fongmi.android.tv.api.config.WallConfig;
 import com.fongmi.android.tv.bean.Backup;
 import com.fongmi.android.tv.bean.BackupScope;
+import com.fongmi.android.tv.db.AppDatabase;
 import com.fongmi.android.tv.event.ConfigEvent;
 import com.fongmi.android.tv.event.RefreshEvent;
 import com.fongmi.android.tv.impl.Callback;
@@ -157,12 +158,12 @@ public final class AppBackup {
         LoginStateSync.Archive login = null;
         try {
             notifyProgress(progress, full ? "整理数据库和设置" : "整理收藏和播放进度", 5, 0, 0);
-            Backup backup = Backup.create(effective);
-            if (full && backup.getConfig().isEmpty()) throw new IOException("没有可备份的接口配置");
-            if (!full && backup.getKeep().isEmpty() && backup.getHistory().isEmpty() && backup.getTmdbSeasonProgress().isEmpty()) {
-                throw new IOException("没有可备份的收藏或播放记录");
-            }
             StringBuilder warning = new StringBuilder();
+            Backup backup = full ? Backup.create(effective) : createKeepAndProgress(warning);
+            if (full && backup.getConfig().isEmpty()) throw new IOException("没有可备份的接口配置");
+            if (!full && isEmpty(backup.getKeep()) && isEmpty(backup.getHistory()) && isEmpty(backup.getTmdbSeasonProgress())) {
+                throw new IOException(warning.length() > 0 ? "收藏或播放记录读取失败，无法备份" : "没有可备份的收藏或播放记录");
+            }
             int customCspSourceFiles = 0;
             int customCspFiles = 0;
             if (full) {
@@ -214,6 +215,45 @@ public final class AppBackup {
             if (shared != null) shared.delete();
             if (login != null) login.delete();
         }
+    }
+
+    /**
+     * 「仅备份收藏和播放记录进度」的数据采集。
+     *
+     * <p>任一数据源读取异常只降级为警告（备份继续，缺哪块在完成提示里说明），
+     * 不再让整个备份直接失败；三个数据源都失败时由调用方按空数据拒绝备份。
+     */
+    private static Backup createKeepAndProgress(StringBuilder warning) {
+        Backup backup = new Backup();
+        try {
+            backup.setKeep(AppDatabase.get().getKeepDao().findAll());
+        } catch (Throwable e) {
+            backup.setKeep(new java.util.ArrayList<>());
+            appendWarning(warning, "收藏数据未能读取");
+            SpiderDebug.log("backup", "keep read warning error=%s", e.getMessage());
+            SpiderDebug.log("backup", e);
+        }
+        try {
+            backup.setHistory(AppDatabase.get().getHistoryDao().findAll());
+        } catch (Throwable e) {
+            backup.setHistory(new java.util.ArrayList<>());
+            appendWarning(warning, "播放记录未能读取");
+            SpiderDebug.log("backup", "history read warning error=%s", e.getMessage());
+            SpiderDebug.log("backup", e);
+        }
+        try {
+            backup.setTmdbSeasonProgress(AppDatabase.get().getTmdbSeasonProgressDao().findAll());
+        } catch (Throwable e) {
+            backup.setTmdbSeasonProgress(new java.util.ArrayList<>());
+            appendWarning(warning, "剧集进度未能读取");
+            SpiderDebug.log("backup", "tmdb progress read warning error=%s", e.getMessage());
+            SpiderDebug.log("backup", e);
+        }
+        return backup;
+    }
+
+    private static boolean isEmpty(java.util.List<?> list) {
+        return list == null || list.isEmpty();
     }
 
     public static RestoreResult restore(File source) throws IOException {
