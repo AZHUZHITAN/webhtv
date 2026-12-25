@@ -93,8 +93,8 @@ public class Backup {
      * 按范围创建备份内容。
      *
      * <p>{@link BackupScope#FULL} 与 {@link #create()} 完全一致；
-     * {@link BackupScope#KEEP_AND_PROGRESS} 只导出收藏与播放记录进度，
-     * 不含接口配置、站点、设置等设备相关数据。
+     * {@link BackupScope#KEEP_AND_PROGRESS} 导出收藏、播放记录进度与软件参数设置，
+     * 不含接口配置、站点、登录态等设备相关数据。
      */
     public static Backup create(BackupScope scope) {
         if (scope == null || scope.isFull()) return create();
@@ -102,7 +102,32 @@ public class Backup {
         backup.setKeep(AppDatabase.get().getKeepDao().findAll());
         backup.setHistory(AppDatabase.get().getHistoryDao().findAll());
         backup.setTmdbSeasonProgress(AppDatabase.get().getTmdbSeasonProgressDao().findAll());
+        backup.setPrefers(appSettings());
         return backup;
+    }
+
+    /**
+     * 软件参数设置快照：只含 {@link #APP_PREFS} 白名单及其受控前缀（弹幕、播放性能等）。
+     *
+     * <p>刻意不含 site_names（站点配置）、git_cloud_accounts（云端凭据）与 login_state_*（登录态），
+     * 这些都属于设备相关或敏感数据，不应随「收藏 + 进度 + 设置」的局部备份一起流转。</p>
+     */
+    public static Map<String, Object> appSettings() {
+        Map<String, Object> result = new HashMap<>();
+        try {
+            for (Map.Entry<String, ?> entry : Prefers.getPrefers().getAll().entrySet()) {
+                if (entry.getValue() == null) continue;
+                if (!isAppSetting(entry.getKey())) continue;
+                result.put(entry.getKey(), entry.getValue());
+            }
+        } catch (Exception ignored) {
+        }
+        return result;
+    }
+
+    /** 是否属于可随局部备份流转的软件参数设置。 */
+    static boolean isAppSetting(String key) {
+        return isAppPref(key);
     }
 
     public static Backup create(SyncOptions options) {
@@ -145,8 +170,8 @@ public class Backup {
      * 按备份范围恢复。
      *
      * <p>{@link BackupScope#FULL} 走整表替换（原行为）。
-     * {@link BackupScope#KEEP_AND_PROGRESS} 只把收藏与播放记录进度合并进来，
-     * 不清空接口配置、站点与设置——局部备份本来就不含这些数据，
+     * {@link BackupScope#KEEP_AND_PROGRESS} 只把收藏、播放记录进度与软件参数设置合并进来，
+     * 不清空接口配置、站点与登录态——局部备份本来就不含这些数据，
      * 若按整表替换会把用户当前配置一起抹掉。
      */
     public void restore(BackupScope scope) {
@@ -169,6 +194,19 @@ public class Backup {
                 .keep(true)
                 .history(true);
         restore(options, false);
+        // 软件参数设置单独走一条窄通道：只写回 APP_PREFS 白名单内的键，
+        // 站点名、云端账号与登录态一律不碰，避免局部恢复把设备相关配置一起改掉。
+        restorePrefers(appSettingsOnly(getPrefers()), false, false);
+    }
+
+    private static Map<String, Object> appSettingsOnly(Map<String, ?> source) {
+        Map<String, Object> result = new HashMap<>();
+        for (Map.Entry<String, ?> entry : source.entrySet()) {
+            if (entry.getValue() == null) continue;
+            if (!isAppSetting(entry.getKey())) continue;
+            result.put(entry.getKey(), entry.getValue());
+        }
+        return result;
     }
 
     public void restore(boolean preserveMissingWebHomePrefs) {

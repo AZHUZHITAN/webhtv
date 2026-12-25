@@ -6658,10 +6658,35 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     /**
-     * 就绪 = 详情已给出历史，且站点仍可解析（接口刷新后站点可能消失，getSite() 会返回 null）。
+     * 就绪 = 至少能拿到片名。
+     *
+     * <p>历史（mHistory）是播放时才产生的记录，收藏本身并不依赖它：
+     * 从搜索/推荐进入详情、尚未播放过时 mHistory 为 null，
+     * 旧判定把这种情况直接拦成「收藏未就绪」，导致新增收藏失败。
+     * 现在只要片名可用（历史 → 详情对象 → Intent 参数）就允许收藏。</p>
      */
     private boolean isKeepReady() {
-        return mHistory != null && getSite() != null;
+        return !keepName().isEmpty();
+    }
+
+    /** 收藏用片名：历史 → 详情对象 → Intent 参数，逐级兜底。 */
+    private String keepName() {
+        if (mHistory != null && !TextUtils.isEmpty(mHistory.getVodName())) return mHistory.getVodName();
+        if (mVod != null && !TextUtils.isEmpty(mVod.getName())) return mVod.getName();
+        return getName();
+    }
+
+    /** 收藏用封面：历史 → 详情对象 → Intent 参数，逐级兜底。 */
+    private String keepPic() {
+        if (mHistory != null && !TextUtils.isEmpty(mHistory.getVodPic())) return mHistory.getVodPic();
+        if (mVod != null && !TextUtils.isEmpty(mVod.getPic())) return mVod.getPic();
+        return getPic();
+    }
+
+    /** 收藏用站点名：站点可能被接口刷新清掉，这时留空而不是崩溃。 */
+    private String keepSiteName() {
+        Site site = getSite();
+        return site == null ? "" : site.getDisplayName();
     }
 
     private void createKeep() {
@@ -6669,9 +6694,9 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         Keep keep = new Keep();
         keep.setKey(getHistoryKey());
         keep.setCid(VodConfig.getCid());
-        keep.setVodPic(mHistory.getVodPic());
-        keep.setVodName(mHistory.getVodName());
-        keep.setSiteName(getSite().getDisplayName());
+        keep.setVodPic(keepPic());
+        keep.setVodName(keepName());
+        keep.setSiteName(keepSiteName());
         keep.setCreateTime(System.currentTimeMillis());
         keep.save();
     }
@@ -6679,8 +6704,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     private void updateKeep() {
         Keep keep = Keep.find(getHistoryKey());
         if (keep != null) {
-            keep.setVodName(mHistory.getVodName());
-            keep.setVodPic(mHistory.getVodPic());
+            keep.setVodName(keepName());
+            keep.setVodPic(keepPic());
             keep.save();
         }
         updateFollowingState();

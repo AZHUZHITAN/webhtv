@@ -53,20 +53,43 @@ public class BackupScopeWiringTest {
     }
 
     @Test
-    public void keepScopeNeverTouchesSettingsOrPlaybackPreferences() throws Exception {
+    public void keepScopeCarriesAppSettingsButNotDeviceConfig() throws Exception {
         String bean = read(source("main", "java", "com", "fongmi", "android", "tv", "bean", "Backup.java"));
-        // 局部备份只导出收藏与播放进度，不导出任何 pref；恢复也不写回 pref。
+        // 局部备份导出收藏、播放进度与软件参数设置；仍不导出接口配置、站点与登录态。
         String create = method(bean, "public static Backup create(BackupScope scope)", "public static Backup create(SyncOptions options)");
         assertTrue(create.contains("setKeep("));
         assertTrue(create.contains("setHistory("));
-        assertTrue(!create.contains("setPrefers("));
+        assertTrue(create.contains("setPrefers("));
+        assertTrue(create.contains("appSettings("));
+        assertTrue(!create.contains("setSite("));
+        assertTrue(!create.contains("setConfig("));
 
         String restore = method(bean, "private void restoreKeepAndProgress()", "public void restore(boolean preserveMissingWebHomePrefs)");
         assertTrue(restore.contains(".config(false)"));
-        assertTrue(restore.contains(".settings(false)"));
         assertTrue(restore.contains(".keep(true)"));
         assertTrue(restore.contains(".history(true)"));
         assertTrue(restore.contains("restore(options, false)"));
+        // 设置走窄通道写回，不通过 SyncOptions 的 settings 开关（那会把站点名与云端账号一起带回来）。
+        assertTrue(restore.contains("appSettingsOnly("));
+    }
+
+    @Test
+    public void appSettingsSnapshotKeepsOnlyWhitelistedPreferences() throws Exception {
+        String bean = read(source("main", "java", "com", "fongmi", "android", "tv", "bean", "Backup.java"));
+        String settings = method(bean, "public static Map<String, Object> appSettings()", "static boolean isAppSetting(String key)");
+        assertTrue(settings.contains("isAppSetting("));
+        assertTrue(!settings.contains("site_names"));
+        assertTrue(!settings.contains("git_cloud_accounts"));
+        assertTrue(!settings.contains("login_state_"));
+    }
+
+    @Test
+    public void partialBackupAcceptsSettingsOnlyPayloads() throws Exception {
+        String backup = read(source("main", "java", "com", "fongmi", "android", "tv", "utils", "AppBackup.java"));
+        // 局部备份的可用性判定必须把设置算进去：只有设置、没有收藏时也要能备份与恢复。
+        assertTrue(backup.contains("backup.getPrefers().isEmpty()"));
+        String collect = method(backup, "private static Backup createKeepAndProgress(StringBuilder warning)", "private static boolean isEmpty(");
+        assertTrue(collect.contains("backup.setPrefers(Backup.appSettings())"));
     }
 
     @Test

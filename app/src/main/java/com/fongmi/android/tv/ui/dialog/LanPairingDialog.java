@@ -105,12 +105,10 @@ public final class LanPairingDialog {
         AlertDialog dialog = builder.setTitle(R.string.lan_pairing_entry).setView(binding.getRoot())
                 .setNegativeButton(android.R.string.cancel, null).create();
         CustomNestedScrollView scroll = (CustomNestedScrollView) binding.getRoot();
-        View.OnKeyListener dpadScroll = (v, keyCode, event) -> dpadScroll(scroll, v, keyCode, event);
-        enabled.setOnKeyListener(dpadScroll);
-        writes.setOnKeyListener(dpadScroll);
-        generate.setOnKeyListener(dpadScroll);
-        devices.setOnKeyListener(dpadScroll);
-        revokeAll.setOnKeyListener(dpadScroll);
+        // 滚动容器本身不参与焦点：否则遥控上下键会被 ScrollView 吃掉，
+        // 焦点永远停在容器上，按钮拿不到焦点（与上游 LanMeshDialog 的做法一致）。
+        scroll.setFocusable(false);
+        scroll.setFocusableInTouchMode(false);
         boolean leanback = Util.isLeanback();
         dialog.setOnShowListener(ignored -> {
             // 等 DecorView 完成首次布局后再量外层 chrome，避免用未初始化的标题/按钮高度限高
@@ -123,11 +121,25 @@ public final class LanPairingDialog {
 
         class Manager {
             boolean focusPending = leanback;
-            boolean busy;
+            int pending;
 
             void run(Operation operation) {
-                if (busy) return;
-                busy = true;
+                if (pending > 0) return;
+                execute(operation);
+            }
+
+            /**
+             * 强制执行一次操作，不受 busy 限制。
+             *
+             * <p>生成配对码必须走这里：打开弹窗时的初始读取还在后台跑，
+             * 若按 busy 直接忽略，用户点「生成配对码」会毫无反应。</p>
+             */
+            void runNow(Operation operation) {
+                execute(operation);
+            }
+
+            private void execute(Operation operation) {
+                pending++;
                 View focusedBeforeRun = dialog.getCurrentFocus();
                 // 期间不批量禁用控件：后台读取一旦中断或回调异常，弹窗会停留在“全部禁用”
                 // 状态——生成配对码按不动、遥控上下键找不到任何焦点目标（全死）。
@@ -153,7 +165,7 @@ public final class LanPairingDialog {
                     Snapshot current = snapshot;
                     Result outcome = result;
                     App.post(() -> {
-                        busy = false;
+                        pending = Math.max(0, pending - 1);
                         // 先渲染弹窗自身，再刷新入口摘要；入口摘要刷新失败不能拖死弹窗渲染。
                         if (dialog.isShowing() && LanRemotePairDialog.visible(activity) && current != null) {
                             render(current, focusedBeforeRun);
@@ -201,11 +213,13 @@ public final class LanPairingDialog {
                 }));
                 enabled.setEnabled(true);
                 writes.setEnabled(true);
-                generate.setEnabled(snapshot.enabled);
+                // 生成配对码永远可点：接收开关关闭时点击会自动开启接收并拉起安全通道，
+                // 旧实现把按钮随 enabled 一起禁用，用户按遥控确认键毫无反应（上游可正常出码）。
+                generate.setEnabled(true);
                 devices.setText(context.getString(R.string.lan_pairing_manage, snapshot.ids.size()));
                 devices.setEnabled(!snapshot.ids.isEmpty());
                 revokeAll.setEnabled(!snapshot.ids.isEmpty());
-                updateFocusLinks(enabled, writes, generate, devices, revokeAll);
+                wireTvFocusChain(scroll, enabled, writes, generate, devices, revokeAll);
                 if (leanback && dialog.isShowing()) {
                     View current = dialog.getCurrentFocus();
                     View target = focusedBeforeRun != null && focusedBeforeRun.isEnabled() ? focusedBeforeRun
@@ -243,27 +257,33 @@ public final class LanPairingDialog {
             }
         }
         Manager manager = new Manager();
-        // 生成配对码是纯内存操作（不落盘、不访问网络），同步执行：
-        // 不经过后台线程与主线程回调链，遥控 OK 一次必出结果，杜绝任何“按了没反应”。
-        generate.setOnClickListener(view -> {
-            if (fingerprint().isEmpty()) {
-                Server.get().start();
-                status.setText(R.string.lan_pairing_preparing);
-                return;
+        // 生成配对码：接收开关关闭时先自动开启并拉起安全通道，
+        // 再等安全通道就绪后出码。整个过程在后台线程完成，
+        // 遥控确认键一次必出结果，杜绝任何“按了没反应”。
+        generate.setOnClickListener(view -> manager.runNow(() -> {
+            LanPairingController controller = LanPeers.get();
+            if (!controller.isEnabled()) controller.setEnabled(true);
+            Server.get().start();
+            String ready = "";
+            long deadline = System.currentTimeMillis() + 15000L;
+            while (System.currentTimeMillis() < deadline) {
+                ready = fingerprint();
+                if (!ready.isEmpty()) break;
+                try {
+                    Thread.sleep(200L);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
             }
-            String issued = LanPeers.get().issuePairingCode();
-            if (issued == null) {
-                status.setText(R.string.lan_pairing_preparing);
-                return;
-            }
-            code.setText(context.getString(R.string.lan_pairing_code, issued));
-            digest.setText(context.getString(R.string.lan_pairing_fingerprint, LanRemotePairDialog.grouped(fingerprint())));
-            code.setVisibility(View.VISIBLE);
-            digest.setVisibility(View.VISIBLE);
-            // 配对码/指纹不在焦点链上：出现后滚到指纹底部进入可视区，避免被弹窗裁切。
-            scroll.post(() -> scroll.smoothScrollTo(0,
-                    Math.max(0, digest.getBottom() + ResUtil.dp2px(12) - scroll.getHeight())));
-        });
+            if (ready.isEmpty()) return new Result(null, true, 0);
+            String issued = controller.issuePairingCode();
+            return new Result(issued, false, 0);
+        }));
+        View.OnKeyListener confirm = (v, keyCode, event) -> confirmClick(v, keyCode, event);
+        generate.setOnKeyListener(confirm);
+        devices.setOnKeyListener(confirm);
+        revokeAll.setOnKeyListener(confirm);
         revokeAll.setOnClickListener(view -> manager.confirm(context.getString(R.string.lan_pairing_revoke_all_confirm), null));
         manager.run(() -> null);
     }
@@ -324,61 +344,53 @@ public final class LanPairingDialog {
     }
 
     /**
-     * 遥控上下键：目标控件已在可视区内才交给系统焦点导航；否则滚动滚动区。
-     * 配对码/指纹文本不可聚焦，弹窗内容超出一屏时若不做该拦截，遥控永远滚不到它们。
+     * 遥控确认键兜底：个别 ROM 上弹窗内按键焦点在位但确认键不触发 performClick，
+     * 这里对按钮类焦点直接派发点击并消费事件（监听器先于框架默认处理，不会双触发）。
+     *
+     * <p>方向键一律不拦截：上下键交给系统的 nextFocus 链处理，
+     * 弹窗自己吞掉方向键会让焦点停在原地（用户看到的「遥控上下键没反应」）。</p>
      */
-    private static boolean dpadScroll(CustomNestedScrollView scroll, View focused, int keyCode, KeyEvent event) {
+    private static boolean confirmClick(View focused, int keyCode, KeyEvent event) {
         if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
-        // 保险：个别 ROM 上弹窗内按键焦点在位但确认键不触发 performClick，这里对按钮类
-        // 焦点直接派发点击并消费事件（监听器先于框架默认处理，不会双触发）。
-        if ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER)
-                && focused instanceof MaterialButton) {
-            focused.performClick();
-            return true;
-        }
-        int direction = keyCode == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : keyCode == KeyEvent.KEYCODE_DPAD_UP ? -1 : 0;
-        if (direction == 0) return false;
-        int nextId = direction > 0 ? focused.getNextFocusDownId() : focused.getNextFocusUpId();
-        View next = nextId != View.NO_ID && nextId != focused.getId() ? scroll.findViewById(nextId) : null;
-        if (next != null && visibleInViewport(scroll, next)) return false;
-        if (!scroll.canScrollVertically(direction)) return false;
-        scroll.smoothScrollBy(0, direction * ResUtil.dp2px(90));
+        if (keyCode != KeyEvent.KEYCODE_DPAD_CENTER && keyCode != KeyEvent.KEYCODE_ENTER) return false;
+        if (!(focused instanceof MaterialButton)) return false;
+        focused.performClick();
         return true;
     }
 
     /**
-     * 用窗口绝对坐标判断目标是否完整落在滚动区可视范围内。
+     * 遥控方向键焦点链：按上游 Silent1566/webhtv 的 lanmesh 弹窗做法，
+     * 只把「可见且可用」的控件串成链，并在获得焦点时把控件滚进可视区。
      *
-     * <p>不再使用 offsetDescendantRectToMyCoords：它在 ScrollView 上存在滚动偏移语义差异，
-     * 一旦滚动就会把目标判成“不可见”，导致上下键一直被滚动拦截、焦点永远无法落到目标控件。
-     * getLocationInWindow 返回实际屏幕位置，与 scrollY 无关，滚动前后判定始终一致。</p>
+     * <p>旧实现用 isEnabled() 判断后手工拼 nextFocus，遇到被禁用的按钮就会断链；
+     * 断链后遥控上下键没有落点，用户看到的就是「按上下键没反应」。</p>
      */
-    private static boolean visibleInViewport(CustomNestedScrollView scroll, View view) {
-        int[] scrollPos = new int[2];
-        int[] viewPos = new int[2];
-        scroll.getLocationInWindow(scrollPos);
-        view.getLocationInWindow(viewPos);
-        return viewPos[1] >= scrollPos[1] && viewPos[1] + view.getHeight() <= scrollPos[1] + scroll.getHeight();
+    private static void wireTvFocusChain(CustomNestedScrollView scroll, View... controls) {
+        List<View> chain = new ArrayList<>();
+        for (View control : controls) {
+            if (control == null || control.getVisibility() != View.VISIBLE || !control.isEnabled()) continue;
+            chain.add(control);
+        }
+        for (int i = 0; i < chain.size(); i++) {
+            View current = chain.get(i);
+            View previous = i > 0 ? chain.get(i - 1) : null;
+            View next = i + 1 < chain.size() ? chain.get(i + 1) : null;
+            current.setNextFocusUpId(previous != null ? previous.getId() : current.getId());
+            current.setNextFocusDownId(next != null ? next.getId() : current.getId());
+            current.setOnFocusChangeListener((view, hasFocus) -> {
+                if (hasFocus) scrollControlIntoView(scroll, view);
+            });
+        }
     }
 
-    /**
-     * 遥控方向键焦点链：跳过已禁用的操作按钮，避免显式 nextFocus 指向不可聚焦视图
-     * 导致焦点停在原地或跳到弹窗外部按钮。
-     */
-    private static void updateFocusLinks(View enabled, View writes, View generate, View devices, View revokeAll) {
-        boolean gen = generate.isEnabled();
-        boolean dev = devices.isEnabled();
-        boolean rev = revokeAll.isEnabled();
-        enabled.setNextFocusUpId(rev ? revokeAll.getId() : (dev ? devices.getId() : (gen ? generate.getId() : writes.getId())));
-        enabled.setNextFocusDownId(writes.getId());
-        writes.setNextFocusUpId(enabled.getId());
-        writes.setNextFocusDownId(gen ? generate.getId() : (dev ? devices.getId() : enabled.getId()));
-        generate.setNextFocusUpId(writes.getId());
-        generate.setNextFocusDownId(dev ? devices.getId() : (rev ? revokeAll.getId() : enabled.getId()));
-        devices.setNextFocusUpId(gen ? generate.getId() : writes.getId());
-        devices.setNextFocusDownId(rev ? revokeAll.getId() : enabled.getId());
-        revokeAll.setNextFocusUpId(dev ? devices.getId() : (gen ? generate.getId() : writes.getId()));
-        revokeAll.setNextFocusDownId(enabled.getId());
+    /** 焦点落到控件上时把它滚进可视区，否则遥控翻到屏幕外就看不到高亮。 */
+    private static void scrollControlIntoView(CustomNestedScrollView scroll, View target) {
+        if (scroll == null || target == null) return;
+        scroll.post(() -> {
+            if (target.getWidth() <= 0 || target.getHeight() <= 0) return;
+            android.graphics.Rect rect = new android.graphics.Rect(0, 0, target.getWidth(), target.getHeight());
+            target.requestRectangleOnScreen(rect, false);
+        });
     }
 
     private interface Operation {

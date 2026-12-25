@@ -49,9 +49,14 @@ public final class ApkInstaller {
         // 安装从未执行（表现为升级后仍是旧版）。上游 Silent1566/webhtv 的方式是
         // ACTION_VIEW 直接拉起系统安装器，TV 端优先走该路径；无处理器时再回退会话安装。
         // 手机端保持会话优先：MIUI 纯净模式拦截 ACTION_VIEW 且无任何回执，需要会话状态回传。
+        UpdateState.markPending(context);
         if (com.fongmi.android.tv.utils.Util.isLeanback()) {
             try {
                 FileUtil.openFile(file);
+                // 装完点确定后，系统安装器关闭时会回到发起方的任务栈，
+                // 用户看到的便是「返回软件主页」。上游的期望是装完退出安装界面、停在桌面，
+                // 所以这里在安装器起来之后立刻把本应用退到后台。
+                App.post(() -> UpdateState.exitToDesktop(App.activity()), 800L);
                 return;
             } catch (Exception ignored) {
             }
@@ -159,13 +164,20 @@ public final class ApkInstaller {
             return;
         }
         unregister(context, receiver);
-        if (status == PackageInstaller.STATUS_SUCCESS) return;
+        if (status == PackageInstaller.STATUS_SUCCESS) {
+            // 安装成功：系统替换包后会杀掉本进程并把任务栈拉回来，用户看到的是
+            // 「点确定回到软件主页」。这里把应用退回后台，让用户停在电视桌面。
+            UpdateState.exitToDesktop(App.activity());
+            return;
+        }
         if (status == PackageInstaller.STATUS_FAILURE_ABORTED) {
+            UpdateState.clearPending();
             Notify.show(R.string.update_install_canceled);
             return;
         }
         String detail = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
         if (detail == null || detail.isEmpty()) detail = context.getString(R.string.update_install_blocked);
+        UpdateState.clearPending();
         Notify.show(context.getString(R.string.update_install_failed, detail));
     }
 

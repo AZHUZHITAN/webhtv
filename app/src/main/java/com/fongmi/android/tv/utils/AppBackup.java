@@ -161,7 +161,8 @@ public final class AppBackup {
             StringBuilder warning = new StringBuilder();
             Backup backup = full ? Backup.create(effective) : createKeepAndProgress(warning);
             if (full && backup.getConfig().isEmpty()) throw new IOException("没有可备份的接口配置");
-            if (!full && isEmpty(backup.getKeep()) && isEmpty(backup.getHistory()) && isEmpty(backup.getTmdbSeasonProgress())) {
+            if (!full && isEmpty(backup.getKeep()) && isEmpty(backup.getHistory())
+                    && isEmpty(backup.getTmdbSeasonProgress()) && backup.getPrefers().isEmpty()) {
                 throw new IOException(warning.length() > 0 ? "收藏或播放记录读取失败，无法备份" : "没有可备份的收藏或播放记录");
             }
             int customCspSourceFiles = 0;
@@ -222,6 +223,8 @@ public final class AppBackup {
      *
      * <p>任一数据源读取异常只降级为警告（备份继续，缺哪块在完成提示里说明），
      * 不再让整个备份直接失败；三个数据源都失败时由调用方按空数据拒绝备份。
+     * 除了收藏与播放进度，这里还会带上软件参数设置（APP_PREFS 白名单），
+     * 让局部备份也能把用户偏好一起带走。
      */
     private static Backup createKeepAndProgress(StringBuilder warning) {
         Backup backup = new Backup();
@@ -247,6 +250,14 @@ public final class AppBackup {
             backup.setTmdbSeasonProgress(new java.util.ArrayList<>());
             appendWarning(warning, "剧集进度未能读取");
             SpiderDebug.log("backup", "tmdb progress read warning error=%s", e.getMessage());
+            SpiderDebug.log("backup", e);
+        }
+        try {
+            backup.setPrefers(Backup.appSettings());
+        } catch (Throwable e) {
+            backup.setPrefers(new java.util.HashMap<>());
+            appendWarning(warning, "软件参数设置未能读取");
+            SpiderDebug.log("backup", "settings read warning error=%s", e.getMessage());
             SpiderDebug.log("backup", e);
         }
         return backup;
@@ -312,7 +323,8 @@ public final class AppBackup {
             BackupScope scope = readScope(manifestJson);
             boolean full = scope.isFull();
             if (full && backup.getConfig().isEmpty()) throw new IOException("备份缺少接口配置数据");
-            if (!full && backup.getKeep().isEmpty() && backup.getHistory().isEmpty() && backup.getTmdbSeasonProgress().isEmpty()) {
+            if (!full && backup.getKeep().isEmpty() && backup.getHistory().isEmpty()
+                    && backup.getTmdbSeasonProgress().isEmpty() && backup.getPrefers().isEmpty()) {
                 throw new IOException("备份缺少收藏和播放记录数据");
             }
             StringBuilder restoreWarning = new StringBuilder(full ? validateManifest(manifestJson, shared, backup) : "");

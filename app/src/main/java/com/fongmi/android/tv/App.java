@@ -435,6 +435,9 @@ public class App extends Application implements Application.ActivityLifecycleCal
         if (activity != activity()) this.activity = activity;
         PluginHostEvents.appForeground();
         PluginController.safeOnResumed(activity);
+        // 安装器装完新版本后系统会把被替换的进程杀掉并拉回原任务栈，
+        // 用户看到的是「点确定回到软件主页」。检测到版本已升级就提示一次并退回桌面。
+        com.fongmi.android.tv.update.UpdateState.onAppForeground(this, activity);
     }
 
     @Override

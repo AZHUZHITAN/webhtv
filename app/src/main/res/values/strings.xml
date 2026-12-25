@@ -1169,7 +1169,7 @@
     <string name="backup_permission_denied">Storage permission is required to back up or restore data</string>
     <string name="backup_scope_title">Backup scope</string>
     <string name="backup_scope_full">Full backup</string>
-    <string name="backup_scope_keep">Favorites and watch progress only</string>
+    <string name="backup_scope_keep">Favorites, watch progress and app settings only</string>
 
     <!-- Device Sync -->
     <string name="device_select">Select devices</string>
