@@ -31,6 +31,8 @@ UPLOAD = "https://uploads.github.com/repos/%s/%s" % (OWNER, REPO)
 EX_DIRS = {"build", ".gradle", ".cxx", ".externalNativeBuild", "node_modules",
            ".idea", ".git", "Release", ".venv", "__pycache__", ".workbuddy"}
 EX_FILES = {"local.properties"}
+# 本地签名证书/密钥库永不进入仓库：只在本机保留，不上传、不落仓库历史。
+EX_SUFFIX = (".apk", ".aab", ".jks", ".keystore", ".p12", ".pfx", ".pem", ".key")
 
 
 def api_headers(token, content_type="application/json"):
@@ -72,7 +74,7 @@ def local_files():
         dirs[:] = [d for d in dirs if d not in EX_DIRS]
         rel = os.path.relpath(cur, ROOT).replace("\\", "/")
         for name in files:
-            if name in EX_FILES or name.endswith((".apk", ".aab")):
+            if name in EX_FILES or name.endswith(EX_SUFFIX):
                 continue
             path = (rel + "/" if rel != "." else "") + name
             with open(os.path.join(cur, name), "rb") as f:

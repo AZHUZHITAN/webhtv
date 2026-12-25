@@ -19,6 +19,9 @@ export ANDROID_HOME ANDROID_SDK_ROOT JAVA_HOME GRADLE_USER_HOME CMAKE_BUILD_PARA
 PY310="/c/Users/AZHUZHITAN/AppData/Local/Programs/Python/Python310"
 [ -d "$PY310" ] && export PATH="$PY310:$PATH"
 unset PYTHONPATH
+# 统一的 Python 解释器（仅标准库脚本用）
+PY="$(command -v python 2>/dev/null || true)"
+[ -z "$PY" ] && PY="/c/Users/AZHUZHITAN/AppData/Local/Programs/Python/Python310/python.exe"
 
 SKIP_LINT=true
 STABLE_BUILD=true
@@ -33,8 +36,9 @@ for arg in "$@"; do
   esac
 done
 
-# 签名守卫：没有 release 签名配置时 release 构建会回退 debug 签名，
-# 线上包将无法覆盖安装用户已有的正式签名版本（系统报“更新包或签名与当前应用不匹配”）。
+# 签名守卫：AGP 默认取“当前登录账户”的 ~/.android/debug.keystore；本机两个账户的
+# debug.keystore 证书不同，必须在构建后统一重签到发布证书（见下方 PUBLISH_KEYSTORE）。
+# --require-signing：找不到发布 keystore 时直接中止，不产出不可覆盖安装的包。
 signing_configured() {
   local lp="$ROOT_DIR/local.properties"
   [ -f "$lp" ] || return 1
@@ -43,15 +47,18 @@ signing_configured() {
   grep -qE '^[[:space:]]*storePassword[[:space:]]*=' "$lp" || return 1
   return 0
 }
+PUBLISH_KEYSTORE_CANDIDATE="${PUBLISH_KEYSTORE:-C:/Users/AZHUZHITAN/.android/debug.keystore}"
 if signing_configured; then
-  SIGN_STATE="release"
-elif [ "$SIGN_REQUIRED" = "true" ]; then
-  echo "ERROR: 未配置 release 签名（local.properties 需含 storeFile/keyAlias/storePassword），拒绝出包。"
-  exit 1
+  SIGN_STATE="release(local.properties)"
+elif [ -f "$PUBLISH_KEYSTORE_CANDIDATE" ]; then
+  SIGN_STATE="re-sign(publish-cert)"
 else
   SIGN_STATE="debug-fallback"
-  echo "WARNING: 未配置 release 签名，本次 release 将回退 debug 签名；线上包无法覆盖安装正式签名版本。"
-  echo "         需要正式包请配置 local.properties，或使用 --require-signing 直接中止。"
+  if [ "$SIGN_REQUIRED" = "true" ]; then
+    echo "ERROR: 找不到发布 keystore（$PUBLISH_KEYSTORE_CANDIDATE），拒绝出包。"
+    exit 1
+  fi
+  echo "WARNING: 既无 local.properties 签名配置，也找不到发布 keystore，产物将带当前账户的 debug 证书。"
 fi
 
 LOG="D:/AndroidBuildEnv/build_optimized_$(date +%Y%m%d_%H%M%S).log"
@@ -87,6 +94,16 @@ cd "$ROOT_DIR"
 echo "=== Result ==="
 grep -E "BUILD SUCCESSFUL|BUILD FAILED|OutOfMemory" "$LOG" | tail -n 5
 
+# === 发布签名身份（与线上 v5.6.39~v5.6.80 同一张证书）===
+# AGP 默认取「当前登录 Windows 账户」下的 ~/.android/debug.keystore；
+# 本机有 AZHUZHITAN 与 副本2 两个账户，两份 debug.keystore 证书不同
+# （AZHUZHITAN=f55e4795…dc3f 即线上正式证书，副本2=ec789a8b… 即错误证书），
+# 因此构建后统一用发布 keystore 重签，并强制校验证书指纹，避免用户无法覆盖安装。
+PUBLISH_KEYSTORE="${PUBLISH_KEYSTORE:-C:/Users/AZHUZHITAN/.android/debug.keystore}"
+PUBLISH_KEY_ALIAS="${PUBLISH_KEY_ALIAS:-androiddebugkey}"
+PUBLISH_KEY_PASSWORD="${PUBLISH_KEY_PASSWORD:-android}"
+PUBLISH_CERT_SHA256="${PUBLISH_CERT_SHA256:-f55e4795d2beac3aa91a2ae88e7282d28e632e21e7d03c0d7d08ab44aed5dc3f}"
+
 # === 编译后按版本号命名归档 Release 双端 APK ===
 # AGP 的 copy 任务产出的是无版本号文件名（leanback-armeabi_v7a.apk），这里统一改名为
 # <flavor>-<abi>-<version>.apk，避免后续还要手动搬运，也避免被下面的清理逻辑删掉。
@@ -100,6 +117,25 @@ if [ -n "$VERSION" ]; then
       cp -f "$src" "$dst" && echo "=== Archived $dst ($(stat -c%s "$dst") bytes) ==="
     fi
   done
+
+  # === 统一重签到发布证书（本地 keystore 保留，不上传、不删除）===
+  SIGN_SRC="$ROOT_DIR/build/_verify/unsigned-$VERSION"
+  mkdir -p "$SIGN_SRC"
+  for base in leanback-armeabi_v7a mobile-arm64_v8a; do
+    [ -f "Release/apk/${base}-${VERSION}.apk" ] && cp -f "Release/apk/${base}-${VERSION}.apk" "$SIGN_SRC/"
+  done
+  if [ -f "$PUBLISH_KEYSTORE" ]; then
+    echo "=== Re-sign to publish certificate ($PUBLISH_KEY_ALIAS) ==="
+    WEBHTV_KEYSTORE_PASSWORD="$PUBLISH_KEY_PASSWORD" \
+      "$PY" scripts/resign_release_apks.py --version "$VERSION" --alias "$PUBLISH_KEY_ALIAS" \
+        --keystore "$PUBLISH_KEYSTORE" --expect-sha256 "$PUBLISH_CERT_SHA256" --source-dir "$SIGN_SRC"
+  else
+    echo "WARNING: 未找到发布 keystore：$PUBLISH_KEYSTORE（跳过重签，产物将带当前账户的 debug 证书）"
+  fi
+
+  # === 签名指纹闸门：不符则构建视为失败（防止再次发布无法覆盖安装的包）===
+  "$PY" scripts/check_release_signature.py --version "$VERSION" --expect-sha256 "$PUBLISH_CERT_SHA256" \
+    || { echo "ERROR: 签名证书不符合发布证书，构建结果不可发布。"; exit 1; }
 fi
 
 # === 编译后自动清理旧的编译产物 ===

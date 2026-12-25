@@ -61,9 +61,10 @@ echo "=== 5/5 本地校验 ==="
 "$PY" scripts/check_release_signature.py --version "$VERSION"
 sha256sum "Release/apk/${VERSION}"/* 2>/dev/null || sha256sum Release/apk/*-"$VERSION".apk
 
-# 清理：本地签名配置不留在磁盘
-if [ -f local.properties ] && [ "${KEEP_LOCAL_PROPERTIES:-}" != "true" ]; then
-  rm -f local.properties && echo "已删除本地 local.properties（凭据不留在磁盘）"
+# 清理策略：本地签名材料一律保留（keystore / local.properties 都留在本机，不上传）。
+# 如需手动清理，自行删除 local.properties 即可；这里默认不动。
+if [ -f local.properties ]; then
+  echo "提示：本地 local.properties 已保留在 $ROOT_DIR（证书与凭据只在本机，未上传仓库）。"
 fi
 
 echo "DONE: https://github.com/AZHUZHITAN/webhtv/releases/tag/v$VERSION"

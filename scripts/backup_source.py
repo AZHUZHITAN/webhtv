@@ -17,7 +17,8 @@ EXCLUDE_DIRS = {
     ".idea", ".git", "Release", ".venv", "__pycache__", ".workbuddy",
 }
 EXCLUDE_FILES = {"local.properties"}
-EXCLUDE_SUFFIX = (".apk", ".aab", ".jks", ".keystore", ".pyc", ".tmp", ".log")
+EXCLUDE_SUFFIX = (".apk", ".aab", ".jks", ".keystore", ".p12", ".pfx", ".pem", ".key",
+                  ".pyc", ".tmp", ".log")
 
 
 def should_skip_dir(name):

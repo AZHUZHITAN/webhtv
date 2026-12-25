@@ -81,8 +81,8 @@ def main():
         raise SystemExit("密钥库证书指纹与线上正式证书不一致，终止（避免再次签错）")
 
     targets = [
-        ("leanback-armeabi_v7a-%s.apk" % args.version, "leanback-5.6.81-debug-signed.apk"),
-        ("mobile-arm64_v8a-%s.apk" % args.version, "mobile-5.6.81-debug-signed.apk"),
+        ("leanback-armeabi_v7a-%s.apk" % args.version, "leanback-armeabi_v7a-%s.apk" % args.version),
+        ("mobile-arm64_v8a-%s.apk" % args.version, "mobile-arm64_v8a-%s.apk" % args.version),
     ]
     for asset, source_name in targets:
         src = os.path.join(args.source_dir, source_name)
@@ -92,6 +92,7 @@ def main():
         tmp = dst + ".resigned"
         r = run([APKSIGNER, "sign", "--ks", args.keystore, "--ks-key-alias", args.alias,
                  "--ks-pass", "pass:" + password, "--key-pass", "pass:" + password,
+                 "--v4-signing-enabled", "false",
                  "--out", tmp, src])
         if r.returncode != 0 or not os.path.isfile(tmp):
             raise SystemExit("签名失败：%s" % ((r.stdout or "") + (r.stderr or ""))[:400])
