@@ -138,6 +138,20 @@ public final class LanPairingDialog {
                 execute(operation);
             }
 
+            /** 签发成功后立刻渲染配对码与指纹，不依赖后台任务与主线程回调链。 */
+            void showCode(String issued) {
+                if (issued == null || !dialog.isShowing() || !LanRemotePairDialog.visible(activity)) return;
+                String ready = fingerprint();
+                if (ready.isEmpty()) return;
+                code.setText(context.getString(R.string.lan_pairing_code, issued));
+                digest.setText(context.getString(R.string.lan_pairing_fingerprint, LanRemotePairDialog.grouped(ready)));
+                code.setVisibility(View.VISIBLE);
+                digest.setVisibility(View.VISIBLE);
+                // 配对码/指纹不在焦点链上：出现后滚到指纹底部进入可视区，避免被弹窗裁切。
+                scroll.post(() -> scroll.smoothScrollTo(0,
+                        Math.max(0, digest.getBottom() + ResUtil.dp2px(12) - scroll.getHeight())));
+            }
+
             private void execute(Operation operation) {
                 pending++;
                 View focusedBeforeRun = dialog.getCurrentFocus();
@@ -182,15 +196,8 @@ public final class LanPairingDialog {
                         }
                         if (error) status.setText(R.string.lan_pairing_storage_error);
                         if (outcome == null) return;
-                        if (outcome.code != null && current.enabled && !current.fingerprint.isEmpty()) {
-                            code.setText(context.getString(R.string.lan_pairing_code, outcome.code));
-                            digest.setText(context.getString(R.string.lan_pairing_fingerprint, LanRemotePairDialog.grouped(current.fingerprint)));
-                            code.setVisibility(View.VISIBLE);
-                            digest.setVisibility(View.VISIBLE);
-                            // 配对码/指纹不在焦点链上：出现后滚到指纹底部进入可视区，避免被弹窗裁切。
-                            scroll.post(() -> scroll.smoothScrollTo(0,
-                                    Math.max(0, digest.getBottom() + ResUtil.dp2px(12) - scroll.getHeight())));
-                        } else if (outcome.preparing) status.setText(R.string.lan_pairing_preparing);
+                        if (outcome.code != null && current.enabled) showCode(outcome.code);
+                        else if (outcome.preparing) status.setText(R.string.lan_pairing_preparing);
                         if (outcome.revoked > 0) Notify.show(context.getString(R.string.lan_pairing_revoked, outcome.revoked));
                     });
                 });
@@ -260,26 +267,34 @@ public final class LanPairingDialog {
         // 生成配对码：接收开关关闭时先自动开启并拉起安全通道，
         // 再等安全通道就绪后出码。整个过程在后台线程完成，
         // 遥控确认键一次必出结果，杜绝任何“按了没反应”。
-        generate.setOnClickListener(view -> manager.runNow(() -> {
+        generate.setOnClickListener(view -> {
             LanPairingController controller = LanPeers.get();
-            if (!controller.isEnabled()) controller.setEnabled(true);
-            Server.get().start();
-            String ready = "";
-            long deadline = System.currentTimeMillis() + 15000L;
-            while (System.currentTimeMillis() < deadline) {
-                ready = fingerprint();
-                if (!ready.isEmpty()) break;
-                try {
-                    Thread.sleep(200L);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    break;
-                }
+            String ready = fingerprint();
+            // 快速路径：接收与安全通道已就绪时，签发配对码是纯内存操作，
+            // 直接在主线程出码并渲染，避免后台线程或主线程回调链在电视端偶发失效导致「按了没反应」。
+            if (controller.isEnabled() && !ready.isEmpty()) {
+                manager.showCode(controller.issuePairingCode());
+                return;
             }
-            if (ready.isEmpty()) return new Result(null, true, 0);
-            String issued = controller.issuePairingCode();
-            return new Result(issued, false, 0);
-        }));
+            manager.runNow(() -> {
+                if (!controller.isEnabled()) controller.setEnabled(true);
+                Server.get().start();
+                String channel = "";
+                long deadline = System.currentTimeMillis() + 15000L;
+                while (System.currentTimeMillis() < deadline) {
+                    channel = fingerprint();
+                    if (!channel.isEmpty()) break;
+                    try {
+                        Thread.sleep(200L);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                }
+                if (channel.isEmpty()) return new Result(null, true, 0);
+                return new Result(controller.issuePairingCode(), false, 0);
+            });
+        });
         View.OnKeyListener confirm = (v, keyCode, event) -> confirmClick(v, keyCode, event);
         generate.setOnKeyListener(confirm);
         devices.setOnKeyListener(confirm);
@@ -329,7 +344,7 @@ public final class LanPairingDialog {
         View panel = dialog.findViewById(com.google.android.material.R.id.parentPanel);
         ViewGroup.LayoutParams lp = scroll.getLayoutParams();
         if (panel == null || lp == null) {
-            scroll.setMaxHeight(Math.max(ResUtil.dp2px(160), (int) (safeHeight * 0.6f)));
+            scroll.setMaxHeight(Math.max(ResUtil.dp2px(280), (int) (safeHeight * 0.75f)));
             return;
         }
         int original = lp.height;

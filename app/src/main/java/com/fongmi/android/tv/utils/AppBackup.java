@@ -61,7 +61,7 @@ public final class AppBackup {
      * 备份文件名。
      *
      * <p>全局备份沿用原命名（{@code bak-时间戳.zip}，带警告时追加 {@code -partial}）；
-     * 「仅备份收藏和播放记录进度」用 {@code -keep} 标记，方便在恢复列表里区分，
+     * 「轻量备份」用 {@code -keep} 标记，方便在恢复列表里区分，
      * 也让清理策略把两类备份分开计数。
      */
     public static String fileName(BackupScope scope, boolean partial) {
@@ -85,7 +85,7 @@ public final class AppBackup {
         return isBackupZipName(name) && name.endsWith(PARTIAL_SUFFIX + SUFFIX);
     }
 
-    /** 「仅备份收藏和播放记录进度」产生的备份文件名。 */
+    /** 「轻量备份」产生的备份文件名。 */
     public static boolean isKeepBackupName(String name) {
         return isBackupZipName(name) && name.endsWith(KEEP_SUFFIX + SUFFIX);
     }
@@ -148,30 +148,35 @@ public final class AppBackup {
      * 按备份范围生成备份包。
      *
      * <p>{@link BackupScope#FULL} 走原有流程：数据库 + 共享数据文件 + 登录态 + 应用文件；
-     * {@link BackupScope#KEEP_AND_PROGRESS} 只写收藏与播放进度，体积小很多，
-     * 也不会把设备相关的接口配置和登录态一起带走。
+     * {@link BackupScope#LIGHT} 在全局备份基础上去掉线路配置缓存、TV/TVBox/TVData 共享缓存与
+     * 线路本地包、缓存类偏好、外观与语言设置及应用文件，仅保留站点注入、收藏、播放历史、
+     * 剧集播放进度、其余设置与登录态；
+     * {@link BackupScope#KEEP_AND_PROGRESS} 为旧版局部备份，仅兼容读取旧档案。
      */
     public static synchronized CreateResult create(File target, Progress progress, BackupScope scope) throws IOException {
         BackupScope effective = scope == null ? BackupScope.FULL : scope;
         boolean full = effective.isFull();
+        boolean light = effective.isLight();
+        boolean fullData = full || light;
         SyncFiles.Archive shared = null;
         LoginStateSync.Archive login = null;
         try {
-            notifyProgress(progress, full ? "整理数据库和设置" : "整理收藏和播放进度", 5, 0, 0);
+            notifyProgress(progress, fullData ? "整理数据库和设置" : "整理收藏和播放进度", 5, 0, 0);
             StringBuilder warning = new StringBuilder();
-            Backup backup = full ? Backup.create(effective) : createKeepAndProgress(warning);
-            if (full && backup.getConfig().isEmpty()) throw new IOException("没有可备份的接口配置");
-            if (!full && isEmpty(backup.getKeep()) && isEmpty(backup.getHistory())
+            Backup backup = light ? Backup.createLight() : (full ? Backup.create(effective) : createKeepAndProgress(warning));
+            if (fullData && backup.getConfig().isEmpty()) throw new IOException("没有可备份的接口配置");
+            if (!fullData && isEmpty(backup.getKeep()) && isEmpty(backup.getHistory())
                     && isEmpty(backup.getTmdbSeasonProgress()) && backup.getPrefers().isEmpty()) {
                 throw new IOException(warning.length() > 0 ? "收藏或播放记录读取失败，无法备份" : "没有可备份的收藏或播放记录");
             }
             int customCspSourceFiles = 0;
             int customCspFiles = 0;
-            if (full) {
+            if (fullData) {
                 notifyProgress(progress, "整理共享数据文件", 15, 0, 0);
                 try {
                     customCspSourceFiles = SyncFiles.countFiles(SyncFiles.CUSTOM_CSP_PATH);
-                    shared = SyncFiles.createArchive(SyncFiles.getPaths(SyncFiles.DEFAULT_PATHS));
+                    // 轻量备份只带站点注入（用户配置），去掉 TV/TVBox/TVData 共享缓存目录
+                    shared = SyncFiles.createArchive(SyncFiles.getPaths(light ? SyncFiles.CUSTOM_CSP_PATH : SyncFiles.DEFAULT_PATHS));
                     customCspFiles = SyncFiles.countArchiveFiles(shared == null ? null : shared.getFile(), SyncFiles.CUSTOM_CSP_PATH);
                     if (customCspFiles < customCspSourceFiles) appendWarning(warning, "站点注入文件未完整写入备份");
                 } catch (Throwable e) {
@@ -194,7 +199,7 @@ public final class AppBackup {
             byte[] data = backup.toString().getBytes(StandardCharsets.UTF_8);
             byte[] manifest = manifest(effective, shared, login, customCspSourceFiles, customCspFiles, backup.getWebHomeExtensionPreferenceCount(), backup.getWebHomeExtensionSourceCount(), warningText).getBytes(StandardCharsets.UTF_8);
             long total = data.length + manifest.length;
-            if (full) total += appFilesSize(Path.files(), Path.files());
+            if (full && !light) total += appFilesSize(Path.files(), Path.files());
             if (shared != null) total += shared.getFile().length();
             if (login != null) total += login.getFile().length();
             Counter counter = new Counter(total, progress);
@@ -203,7 +208,7 @@ public final class AppBackup {
                 addBytes(output, MANIFEST, manifest, counter);
                 if (shared != null) addFile(output, SHARED, shared.getFile(), counter);
                 if (login != null) addFile(output, LOGIN, login.getFile(), counter);
-                if (full) addAppFiles(output, Path.files(), Path.files(), counter);
+                if (full && !light) addAppFiles(output, Path.files(), Path.files(), counter);
             }
             notifyProgress(progress, warningText.isEmpty() ? "备份完成" : "备份完成，但部分数据未写入", 100, target.length(), target.length());
             SpiderDebug.log("backup", "create complete file=%s size=%d scope=%s warning=%s", target.getAbsolutePath(), target.length(), effective.getKey(), warningText);
@@ -219,11 +224,11 @@ public final class AppBackup {
     }
 
     /**
-     * 「仅备份收藏和播放记录进度」的数据采集。
+     * 旧版局部备份（收藏、播放记录进度与设置参数）的数据采集，仅兼容读取旧档案。
      *
      * <p>任一数据源读取异常只降级为警告（备份继续，缺哪块在完成提示里说明），
      * 不再让整个备份直接失败；三个数据源都失败时由调用方按空数据拒绝备份。
-     * 除了收藏与播放进度，这里还会带上软件参数设置（APP_PREFS 白名单），
+     * 除了收藏与播放进度，这里还会带上设置界面的全部设置参数（排除设备/敏感键），
      * 让局部备份也能把用户偏好一起带走。
      */
     private static Backup createKeepAndProgress(StringBuilder warning) {

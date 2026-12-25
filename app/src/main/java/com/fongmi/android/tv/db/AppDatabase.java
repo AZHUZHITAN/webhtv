@@ -100,7 +100,7 @@ public abstract class AppDatabase extends RoomDatabase {
         backup(callback, progress, false);
     }
 
-    /** 按备份范围备份：{@link BackupScope#FULL} 全局备份，{@link BackupScope#KEEP_AND_PROGRESS} 只备份收藏与播放进度。 */
+    /** 按备份范围备份：{@link BackupScope#FULL} 全局备份，{@link BackupScope#LIGHT} 轻量备份（去掉线路缓存、本地包、缓存文件与外观语言设置）。 */
     public static void backup(com.fongmi.android.tv.impl.Callback callback, AppBackup.Progress progress, BackupScope scope) {
         backup(callback, progress, false, scope);
     }

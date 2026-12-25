@@ -46,6 +46,14 @@ public class Backup {
 
     private static final Set<String> APP_PREFS = Set.of("doh", "ua", "wall", "wall_type", "reset", "site_mode", "site_block_keys", "site_names", "search_column", "sync_mode", "sync_paths", "incognito", "touch_optimized", "playback_overlay_enabled", "drive_check", "drive_check_cache", "compact_episode_title", "web_home_fullscreen", "web_home_theme_enabled", "web_home_theme_url", "audio_config", "short_drama_config", "tmdb_enabled", "tmdb_config", "tmdb_model", "ai_config", "ai_title_extraction", "ai_ad_detection", "user_ad_rules", "user_group_rules", "disabled_group_rule_ids", "disabled_default_rule_ids", "builtin_hls_rule_overrides", "subtitle_ai_max_concurrency", "subtitle_ai_chunk_count", "detail_open_mode", "detail_interaction_mode", "detail_theme_mode", "tmdb_detail_theme", "tmdb_detail_backdrop_slide", "personal_recommendation", "episode_history", "global_history_mode", "history_aggregation_by_tmdb", "ai_recommendation", "auto_skip_intro_outro", "viewing_record_sync_enabled", "viewing_record_sync_local_write", "playback_remote_sync_config", "playback_webhook_config", "playback_webhook_privacy_accepted", "shell_proxy", "shell_proxy_rules", "shell_proxy_url", "shell_proxy_hosts", "github_proxy", "github_proxy_enabled", "github_proxy_mode", "update", "adblock", "zhuyin", "theme_mode", "theme_color", "theme_profile_v2_json", "theme_profile_v2_last_good", "theme_profile_v2_schema", "wall_color", "crash", "render", "pad_live_mode", "size", "scale", "custom_aspect_width", "custom_aspect_height", "buffer", "buffer_bytes", "back_buffer", "play_cache", "preload", "preload_threads", "preload_size", "preload_time", "preload_seamless_enabled", "player_auto_change", "player_failure_fallback", "background", "speed", "play_speed", "caption", "tunnel", "exo_4k_compat", "playback_performance_profile", "playback_performance_initialized", "perf_codec_async_queueing", "perf_dynamic_scheduling", "perf_video_duration_progress", "perf_late_drop_input", "perf_load_only_selected_tracks", "perf_surface_fixed_size", "perf_decoder_fallback", "perf_soft_video_tune", "perf_high_buffer", "perf_bandwidth_meter", "perf_exo_network_protection_mode", "player_button_order", "player_button_hidden", "audio_prefer", "video_prefer", "prefer_aac", "subtitle_text_size", "subtitle_position", "display_time", "display_traffic", "display_size", "display_progress", "display_mini", "display_title", "player_osd_title", "player_osd_resolution", "player_osd_time", "player_osd_progress", "player_osd_traffic", "player_osd_mini", "player_osd_diagnostics", "player_osd_media_badges", "player_osd_media_badge_position", "player_osd_media_badges_persist", "boot_live", "across", "change", "invert", "scale_live", "live_epg_url", "live_epg_history", "update_source", "update_github_proxy", "update_github_proxy_url", "update_github_proxy_mode", "update_oci_mirror", "update_oci_mirror_url", "playback_bluray_menu", "perf_track_limit", "perf_adaptive_downgrade", "interface_failover_mode", "interface_order_vod", "following_enabled", "following_notifications", "following_source_probe", "following_server_import");
 
+    /** 局部备份中明确排除的设备/敏感键；设置界面参数一律不在此列。 */
+    private static final Set<String> NON_APP_SETTING_KEYS = Set.of(
+            "site_names", "git_cloud_accounts", "keyword", "hot",
+            "lan_peer_registry", "lan_sender_credentials", "subtitle_assrt_token",
+            "danmaku_match_cache", "update_check_count", "update_check_day",
+            "wall_honey_sync_migrated", "ijk_tv_playback_migrated_578",
+            "playback_performance_profile_auto_light_v1", "perf_exo_single_rate_rescue_enabled_v1");
+
     @SerializedName("site")
     private List<Site> site;
     @SerializedName("live")
@@ -93,11 +101,12 @@ public class Backup {
      * 按范围创建备份内容。
      *
      * <p>{@link BackupScope#FULL} 与 {@link #create()} 完全一致；
-     * {@link BackupScope#KEEP_AND_PROGRESS} 导出收藏、播放记录进度与软件参数设置，
-     * 不含接口配置、站点、登录态等设备相关数据。
+     * {@link BackupScope#LIGHT} 在全局备份基础上去掉线路配置缓存与缓存类偏好；
+     * {@link BackupScope#KEEP_AND_PROGRESS} 为旧版局部备份，仅用于兼容读取旧档案。
      */
     public static Backup create(BackupScope scope) {
         if (scope == null || scope.isFull()) return create();
+        if (scope.isLight()) return createLight();
         Backup backup = new Backup();
         backup.setKeep(AppDatabase.get().getKeepDao().findAll());
         backup.setHistory(AppDatabase.get().getHistoryDao().findAll());
@@ -107,10 +116,66 @@ public class Backup {
     }
 
     /**
-     * 软件参数设置快照：只含 {@link #APP_PREFS} 白名单及其受控前缀（弹幕、播放性能等）。
+     * 轻量备份：在官方全局备份基础上去掉线路配置缓存（Config.json）、缓存类偏好、
+     * 外观与语言设置；共享目录仅保留站点注入，不含线路本地包与缓存备份。
      *
-     * <p>刻意不含 site_names（站点配置）、git_cloud_accounts（云端凭据）与 login_state_*（登录态），
-     * 这些都属于设备相关或敏感数据，不应随「收藏 + 进度 + 设置」的局部备份一起流转。</p>
+     * <p>站点/线路表、直播、收藏、播放记录、剧集进度、追剧、字幕轨、配对设备与其余设置
+     * 均保留；恢复时按全局备份整表替换，不会因为缺少缓存而丢失用户配置。</p>
+     */
+    public static Backup createLight() {
+        Backup backup = create();
+        if (backup.getConfig() != null) {
+            for (Config config : backup.getConfig()) config.setJson(null);
+        }
+        if (backup.getPrefers() != null) {
+            Map<String, Object> prefs = new HashMap<>();
+            for (Map.Entry<String, ?> entry : backup.getPrefers().entrySet()) {
+                if (entry.getValue() == null || isLightExcludedPref(entry.getKey())) continue;
+                prefs.put(entry.getKey(), entry.getValue());
+            }
+            backup.setPrefers(prefs);
+        }
+        return backup;
+    }
+
+    /** 外观与语言设置键，轻量备份不带走，让目标设备保留自己的外观与语言。 */
+    private static final Set<String> APPEARANCE_PREFS = Set.of(
+            "language", "ui_scale", "zhuyin", "size", "wall", "wall_type", "wall_color",
+            "theme_mode", "theme_color", "theme_color_enabled");
+
+    /** 轻量备份排除的偏好：缓存类 + 外观与语言设置。 */
+    static boolean isLightExcludedPref(String key) {
+        return isCachePref(key) || isAppearancePref(key);
+    }
+
+    static boolean isAppearancePref(String key) {
+        if (key == null || key.isEmpty()) return false;
+        return APPEARANCE_PREFS.contains(key)
+                || key.startsWith("theme_profile_v2_") || key.startsWith("night_mode_")
+                || key.startsWith("wallpaper_");
+    }
+
+    /** 缓存类偏好键（不含 play_cache 这类「缓存上限」设置参数）。 */
+    static boolean isCachePref(String key) {
+        if (key == null || key.isEmpty()) return false;
+        if ("play_cache".equals(key)) return false;
+        return key.startsWith("cache_") || key.startsWith("wallpaper_") || key.startsWith("hot_")
+                || "hot".equals(key) || "keyword".equals(key) || key.endsWith("_cache")
+                || "site_names".equals(key) || "live_epg_history".equals(key)
+                || "update_check_count".equals(key) || "update_check_day".equals(key)
+                || "wall_honey_sync_migrated".equals(key) || "ijk_tv_playback_migrated_578".equals(key)
+                || "playback_performance_profile_auto_light_v1".equals(key)
+                || "perf_exo_single_rate_rescue_enabled_v1".equals(key)
+                || key.startsWith("playback_experiment_")
+                || key.startsWith("playback_performance_profile_merge_");
+    }
+
+    /**
+     * 软件参数设置快照：覆盖设置界面全部参数（播放、弹幕、去广告、字幕、个性化、增强、
+     * 外观与语言等），采用「排除设备/敏感数据」而非静态白名单，新增设置无需再登记。
+     *
+     * <p>刻意不含站点名、云端账号、登录态与局域网配对凭据，这些都属于设备相关或敏感数据，
+     * 不应随「收藏 + 进度 + 设置参数」的局部备份一起流转。</p>
      */
     public static Map<String, Object> appSettings() {
         Map<String, Object> result = new HashMap<>();
@@ -125,9 +190,17 @@ public class Backup {
         return result;
     }
 
-    /** 是否属于可随局部备份流转的软件参数设置。 */
+    /** 是否属于可随局部备份流转的软件设置参数；除设备/敏感数据外全部纳入。 */
     static boolean isAppSetting(String key) {
-        return isAppPref(key);
+        if (key == null || key.isEmpty()) return false;
+        if (NON_APP_SETTING_KEYS.contains(key)) return false;
+        if (key.startsWith("config_") || key.startsWith("cache_") || key.startsWith("hot_")
+                || key.startsWith("login_state_") || key.startsWith("remote_trust_")
+                || key.startsWith("mpv_config_") || key.startsWith("smb_last_")
+                || key.startsWith("playback_experiment_")
+                || key.startsWith("playback_performance_profile_merge_")
+                || isWebHomeExtensionPref(key)) return false;
+        return true;
     }
 
     public static Backup create(SyncOptions options) {
@@ -169,13 +242,13 @@ public class Backup {
     /**
      * 按备份范围恢复。
      *
-     * <p>{@link BackupScope#FULL} 走整表替换（原行为）。
-     * {@link BackupScope#KEEP_AND_PROGRESS} 只把收藏、播放记录进度与软件参数设置合并进来，
-     * 不清空接口配置、站点与登录态——局部备份本来就不含这些数据，
+     * <p>{@link BackupScope#FULL} 与 {@link BackupScope#LIGHT} 走整表替换（轻量备份保留全部用户配置，
+     * 只是不含缓存）；旧版 {@link BackupScope#KEEP_AND_PROGRESS} 只把收藏、播放记录进度与软件参数
+     * 设置合并进来，不清空接口配置、站点与登录态——旧局部备份本来就不含这些数据，
      * 若按整表替换会把用户当前配置一起抹掉。
      */
     public void restore(BackupScope scope) {
-        if (scope == null || scope.isFull()) {
+        if (scope == null || scope.isFull() || scope.isLight()) {
             restore(true);
             return;
         }
@@ -194,7 +267,7 @@ public class Backup {
                 .keep(true)
                 .history(true);
         restore(options, false);
-        // 软件参数设置单独走一条窄通道：只写回 APP_PREFS 白名单内的键，
+        // 软件参数设置单独走一条窄通道：只写回设置参数（排除设备/敏感键），
         // 站点名、云端账号与登录态一律不碰，避免局部恢复把设备相关配置一起改掉。
         restorePrefers(appSettingsOnly(getPrefers()), false, false);
     }

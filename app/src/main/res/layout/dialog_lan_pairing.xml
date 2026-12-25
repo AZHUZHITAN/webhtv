@@ -7,7 +7,7 @@
     android:clipToPadding="false"
     android:fadeScrollbars="false"
     android:overScrollMode="never"
-    app:maxHeight="240dp">
+    app:maxHeight="600dp">
 
     <androidx.appcompat.widget.LinearLayoutCompat
         android:layout_width="match_parent"

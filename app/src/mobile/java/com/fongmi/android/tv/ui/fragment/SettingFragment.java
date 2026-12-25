@@ -395,7 +395,7 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
         });
     }
 
-    /** 「备份」：选择备份范围（全局备份 / 仅备份收藏和播放记录进度）。 */
+    /** 「备份」：选择备份范围（全局备份 / 轻量备份）。 */
     private void showBackupScope() {
         BackupScopeDialog.show(requireActivity(), this::runBackup);
     }

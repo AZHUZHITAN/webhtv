@@ -9,7 +9,7 @@ import java.nio.file.Path;
 import static org.junit.Assert.assertTrue;
 
 /**
- * 备份范围（全局备份 / 仅备份收藏和播放记录进度）的接线契约。
+ * 备份范围（全局备份 / 轻量备份）的接线契约。
  *
  * <p>点击「备份」必须能走到范围选择，选完的 scope 必须一路带到打包与恢复，
  * 中途任何一段漏掉都会退化成「永远只有全局备份」。
@@ -74,13 +74,58 @@ public class BackupScopeWiringTest {
     }
 
     @Test
-    public void appSettingsSnapshotKeepsOnlyWhitelistedPreferences() throws Exception {
+    public void appSettingsSnapshotCoversAllSettingsExceptDeviceData() throws Exception {
         String bean = read(source("main", "java", "com", "fongmi", "android", "tv", "bean", "Backup.java"));
         String settings = method(bean, "public static Map<String, Object> appSettings()", "static boolean isAppSetting(String key)");
         assertTrue(settings.contains("isAppSetting("));
         assertTrue(!settings.contains("site_names"));
-        assertTrue(!settings.contains("git_cloud_accounts"));
-        assertTrue(!settings.contains("login_state_"));
+        String predicate = method(bean, "static boolean isAppSetting(String key)", "public static Backup create(SyncOptions options)");
+        // 设置界面全部参数默认纳入，仅排除站点配置、云端账号、登录态与配对凭据等。
+        assertTrue(predicate.contains("return true;"));
+        assertTrue(predicate.contains("NON_APP_SETTING_KEYS.contains(key)"));
+        assertTrue(predicate.contains("login_state_"));
+        assertTrue(predicate.contains("remote_trust_"));
+        assertTrue(predicate.contains("isWebHomeExtensionPref(key)"));
+        String zh = read(source("main", "res", "values-zh-rCN", "strings.xml"));
+        assertTrue(zh.contains("<string name=\"backup_scope_keep\">轻量备份</string>"));
+    }
+
+    @Test
+    public void bothScopesCarryFavoritesHistoryAndEpisodeProgress() throws Exception {
+        String bean = read(source("main", "java", "com", "fongmi", "android", "tv", "bean", "Backup.java"));
+        String full = method(bean, "public static Backup create()", "public static Backup create(BackupScope scope)");
+        assertTrue(full.contains("setKeep("));
+        assertTrue(full.contains("setHistory("));
+        assertTrue(full.contains("setTmdbSeasonProgress("));
+        String light = method(bean, "public static Backup createLight()", "static boolean isLightExcludedPref(String key)");
+        assertTrue(light.contains("Backup backup = create();"));
+        assertTrue(light.contains("setJson(null)"));
+        assertTrue(light.contains("isLightExcludedPref("));
+        assertTrue(!light.contains("setKeep(null)"));
+        assertTrue(!light.contains("setHistory(null)"));
+        String restore = method(bean, "public void restore(boolean preserveMissingWebHomePrefs)", "public void restore(SyncOptions options, boolean force)");
+        assertTrue(restore.contains("getKeepDao().insertOrUpdate(getKeep())"));
+        assertTrue(restore.contains("getHistoryDao().insertOrUpdate(getHistory())"));
+        assertTrue(restore.contains("restoreTmdbSeasonProgress("));
+    }
+
+    @Test
+    public void lightBackupDropsCachesLocalPackagesAndAppearanceLanguage() throws Exception {
+        String dialog = read(source("main", "java", "com", "fongmi", "android", "tv", "ui", "dialog", "BackupScopeDialog.java"));
+        assertTrue(dialog.contains("BackupScope.LIGHT"));
+        String bean = read(source("main", "java", "com", "fongmi", "android", "tv", "bean", "Backup.java"));
+        String excluded = method(bean, "static boolean isLightExcludedPref(String key)", "public static Backup create(SyncOptions options)");
+        assertTrue(excluded.contains("isCachePref(key)"));
+        assertTrue(excluded.contains("isAppearancePref(key)"));
+        String appearance = method(bean, "private static final Set<String> APPEARANCE_PREFS = Set.of(", ");");
+        assertTrue(appearance.contains("\"language\""));
+        assertTrue(appearance.contains("\"ui_scale\""));
+        assertTrue(appearance.contains("\"theme_mode\""));
+        assertTrue(appearance.contains("\"wall\""));
+        String appBackup = read(source("main", "java", "com", "fongmi", "android", "tv", "utils", "AppBackup.java"));
+        assertTrue(appBackup.contains("Backup.createLight()"));
+        assertTrue(appBackup.contains("if (full && !light) addAppFiles("));
+        assertTrue(appBackup.contains("light ? SyncFiles.CUSTOM_CSP_PATH : SyncFiles.DEFAULT_PATHS"));
     }
 
     @Test

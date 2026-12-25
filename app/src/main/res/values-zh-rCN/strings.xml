@@ -1164,7 +1164,7 @@
     <string name="backup_permission_denied">需要存储权限才能备份或恢复数据</string>
     <string name="backup_scope_title">备份范围</string>
     <string name="backup_scope_full">全局备份</string>
-    <string name="backup_scope_keep">仅备份收藏、播放记录进度和软件参数设置</string>
+    <string name="backup_scope_keep">轻量备份</string>
 
     <!-- Device Sync -->
     <string name="device_select">选择设备</string>

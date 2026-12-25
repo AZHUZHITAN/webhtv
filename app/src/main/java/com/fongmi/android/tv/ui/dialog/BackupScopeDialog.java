@@ -8,9 +8,9 @@ import com.fongmi.android.tv.bean.BackupScope;
 /**
  * 备份范围选择。
  *
- * <p>「全局备份」备份当前版本的全部数据；「仅备份收藏、播放记录进度和软件参数设置」
- * 只导出收藏、观看进度与 APP_PREFS 白名单内的软件参数设置，
- * 便于在多设备之间同步这部分数据，又不会把设备相关的接口配置与登录态一起带走。
+ * <p>「全局备份」备份当前版本的全部数据；「轻量备份」在全局备份基础上去掉
+ * 线路配置缓存、线路本地包、共享缓存、缓存类偏好、外观与语言设置及应用文件，
+ * 保留用户数据、其余设置和登录态。
  */
 public final class BackupScopeDialog {
 
@@ -29,7 +29,7 @@ public final class BackupScopeDialog {
                 activity.getString(R.string.backup_scope_keep)
         };
         ChoiceDialog.showSingle(activity, R.string.backup_scope_title, items, 0, which -> {
-            if (callback != null) callback.onScope(which == 1 ? BackupScope.KEEP_AND_PROGRESS : BackupScope.FULL);
+            if (callback != null) callback.onScope(which == 1 ? BackupScope.LIGHT : BackupScope.FULL);
         });
     }
 }

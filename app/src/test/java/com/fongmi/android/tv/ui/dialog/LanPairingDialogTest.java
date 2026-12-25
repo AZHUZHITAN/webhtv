@@ -26,6 +26,19 @@ public class LanPairingDialogTest {
         assertTrue(source.contains("if (!controller.isEnabled()) controller.setEnabled(true);"));
         assertTrue(source.contains("Server.get().start();"));
         assertTrue(source.contains("controller.issuePairingCode()"));
+        // 就绪时主线程直接出码并渲染，避免后台线程/回调链在电视端失效
+        assertTrue(source.contains("if (controller.isEnabled() && !ready.isEmpty())"));
+        assertTrue(source.contains("manager.showCode(controller.issuePairingCode());"));
+    }
+
+    @Test
+    public void manageAndRevokeButtonsAreNeverClippedOnTv() throws Exception {
+        String layout = read(source("main", "res", "layout", "dialog_lan_pairing.xml"));
+        assertTrue(layout.contains("android:id=\"@+id/devices\""));
+        assertTrue(layout.contains("android:id=\"@+id/revokeAll\""));
+        assertTrue(!layout.contains("app:maxHeight=\"240dp\""));
+        String source = read(source("main", "java", "com", "fongmi", "android", "tv", "ui", "dialog", "LanPairingDialog.java"));
+        assertTrue(source.contains("safeHeight * 0.75f"));
     }
 
     @Test
