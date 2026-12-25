@@ -123,23 +123,24 @@ public final class LanPairingDialog {
 
         class Manager {
             boolean focusPending = leanback;
+            boolean busy;
 
             void run(Operation operation) {
+                if (busy) return;
+                busy = true;
                 View focusedBeforeRun = dialog.getCurrentFocus();
-                enabled.setEnabled(false);
-                writes.setEnabled(false);
-                generate.setEnabled(false);
-                devices.setEnabled(false);
-                revokeAll.setEnabled(false);
+                // 期间不批量禁用控件：后台读取一旦中断或回调异常，弹窗会停留在“全部禁用”
+                // 状态——生成配对码按不动、遥控上下键找不到任何焦点目标（全死）。
+                // 改为仅提示加载中，重复触发直接忽略；控件始终可聚焦、可滚动。
                 code.setVisibility(View.GONE);
                 digest.setVisibility(View.GONE);
                 status.setText(R.string.lan_pairing_loading);
-                Task.execute(() -> {
+                Task.largeExecutor().execute(() -> {
                     Result result = null;
                     boolean failed = false;
                     try {
                         result = operation.run();
-                    } catch (RuntimeException e) {
+                    } catch (Throwable e) {
                         failed = true;
                     }
                     Snapshot snapshot;
@@ -152,14 +153,22 @@ public final class LanPairingDialog {
                     Snapshot current = snapshot;
                     Result outcome = result;
                     App.post(() -> {
-                        refresh.run();
+                        busy = false;
+                        // 先渲染弹窗自身，再刷新入口摘要；入口摘要刷新失败不能拖死弹窗渲染。
+                        if (dialog.isShowing() && LanRemotePairDialog.visible(activity) && current != null) {
+                            render(current, focusedBeforeRun);
+                        }
+                        try {
+                            refresh.run();
+                        } catch (RuntimeException ignored) {
+                        }
                         if (!dialog.isShowing() || !LanRemotePairDialog.visible(activity)) return;
                         if (current == null || error) Notify.show(R.string.lan_pairing_storage_error);
                         if (current == null) {
                             status.setText(R.string.lan_pairing_storage_error);
                             return;
                         }
-                        render(current, focusedBeforeRun);
+                        if (error) status.setText(R.string.lan_pairing_storage_error);
                         if (outcome == null) return;
                         if (outcome.code != null && current.enabled && !current.fingerprint.isEmpty()) {
                             code.setText(context.getString(R.string.lan_pairing_code, outcome.code));
@@ -239,7 +248,9 @@ public final class LanPairingDialog {
                 Server.get().start();
                 return new Result(null, true, 0);
             }
-            return new Result(LanPeers.get().issuePairingCode(), false, 0);
+            String issued = LanPeers.get().issuePairingCode();
+            // 拿不到配对码（内核意外关闭等）必须给出可见提示，不能静默返回让用户以为按钮失灵。
+            return new Result(issued, issued == null, 0);
         }));
         revokeAll.setOnClickListener(view -> manager.confirm(context.getString(R.string.lan_pairing_revoke_all_confirm), null));
         manager.run(() -> null);

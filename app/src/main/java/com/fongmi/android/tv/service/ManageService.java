@@ -76,6 +76,20 @@ public class ManageService extends Service {
 
     public static void touch() {
         if (running && !Server.get().isRunning()) Server.get().startManage();
+        if (!running && Server.get().isRunning()) {
+            // 浏览器直接打开 /m 而应用内入口从未启动过保活服务：补启动服务，
+            // 否则心跳永远回报 running=false，管理页一直显示「页面已关闭」。
+            // 注意不能调用 start()（其内部会再调 touch() 造成递归），直接拉起服务。
+            lastAccess = System.currentTimeMillis();
+            Server.get().startManage();
+            try {
+                ContextCompat.startForegroundService(App.get(), new Intent(App.get(), ManageService.class).setAction(ACTION_START));
+            } catch (Exception e) {
+                // 应用在后台等场景系统可能拒绝启动前台服务：保持服务器运行即可，徽章维持原状。
+                SpiderDebug.log("server", "manage service auto start failed: " + e.getMessage());
+            }
+            return;
+        }
         if (!running && !Server.get().isRunning()) return;
         lastAccess = System.currentTimeMillis();
     }
