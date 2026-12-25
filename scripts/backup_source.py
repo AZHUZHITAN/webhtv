@@ -1,8 +1,10 @@
-"""打包源码备份（排除构建产物与缓存），输出到 Release/webhtv-<版本>-plus-source.zip。
+"""打包源码备份（排除构建产物、缓存与隐私文件），输出到 Release/webhtv-<版本>-plus-source.zip。
 
-用法：python scripts/backup_source.py --version 5.6.54
-排除：各模块 build 目录、.gradle、.cxx、node_modules、.idea、.git、Release 目录本身，
-      *.apk / *.aab；保留源码、配置、文档与 .codex/.workbuddy 记录。
+用法：python scripts/backup_source.py --version 5.6.81
+排除：各模块 build 目录、.gradle、.cxx、node_modules、.idea、.git、Release 目录本身、
+      .workbuddy（个人工作日志/配置）、local.properties、密钥库与日志；
+      *.apk / *.aab / *.jks / *.keystore / *.pyc / *.tmp / *.log。
+保留：源码、配置、文档与 .codex 治理/技能记录。
 """
 import argparse
 import os
@@ -12,9 +14,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 EXCLUDE_DIRS = {
     "build", ".gradle", ".cxx", ".externalNativeBuild", "node_modules",
-    ".idea", ".git", "Release", ".venv", "__pycache__",
+    ".idea", ".git", "Release", ".venv", "__pycache__", ".workbuddy",
 }
-EXCLUDE_SUFFIX = (".apk", ".aab")
+EXCLUDE_FILES = {"local.properties"}
+EXCLUDE_SUFFIX = (".apk", ".aab", ".jks", ".keystore", ".pyc", ".tmp", ".log")
 
 
 def should_skip_dir(name):
@@ -22,7 +25,7 @@ def should_skip_dir(name):
 
 
 def should_skip_file(name):
-    return name.endswith(EXCLUDE_SUFFIX)
+    return name in EXCLUDE_FILES or name.endswith(EXCLUDE_SUFFIX)
 
 
 def main():
