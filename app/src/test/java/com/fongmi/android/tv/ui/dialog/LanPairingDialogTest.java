@@ -27,8 +27,8 @@ public class LanPairingDialogTest {
         assertTrue(source.contains("Server.get().start();"));
         assertTrue(source.contains("controller.issuePairingCode()"));
         // 就绪时主线程直接出码并渲染，避免后台线程/回调链在电视端失效
-        assertTrue(source.contains("if (controller.isEnabled() && !ready.isEmpty())"));
-        assertTrue(source.contains("manager.showCode(controller.issuePairingCode());"));
+        assertTrue(source.contains("if (controller.isEnabled() && !ready.isEmpty() && manager.showCode(controller.issuePairingCode()))"));
+        assertTrue(source.contains("scroll.fullScroll(View.FOCUS_DOWN);"));
     }
 
     @Test
@@ -39,6 +39,11 @@ public class LanPairingDialogTest {
         assertTrue(!layout.contains("app:maxHeight=\"240dp\""));
         String source = read(source("main", "java", "com", "fongmi", "android", "tv", "ui", "dialog", "LanPairingDialog.java"));
         assertTrue(source.contains("safeHeight * 0.75f"));
+        // TV 与手机共用同一宽度比例和充裕高度，避免 TV 端两个按钮被裁到可视区外
+        assertTrue(source.contains("DialogSafeArea.width(activity, window) * 0.92f"));
+        assertTrue(source.contains("safeHeight - ResUtil.dp2px(12) - chrome"));
+        assertTrue(source.contains("devices.setEnabled(true);"));
+        assertTrue(source.contains("revokeAll.setEnabled(true);"));
     }
 
     @Test

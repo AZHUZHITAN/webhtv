@@ -9,7 +9,7 @@
 #   2. GITHUB_TOKEN 环境变量指向有 contents+releases 权限的令牌
 #   3. 默认先跑全量 release + R8 编译；已编译好时用 --skip-build 直接走签名/发布链路
 #
-# 安全：口令只经环境变量传给签名工具，不落盘、不打印；构建结束后自动删除 local.properties。
+# 安全：口令只经环境变量传给签名工具，不落盘、不打印；本地证书与 local.properties 一律保留不上传。
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -44,22 +44,27 @@ else
 fi
 
 # ---------- 2. 签名自检 ----------
-echo "=== 2/5 签名自检（必须是正式证书）==="
+echo "=== 2/6 签名自检（必须是正式证书）==="
 "$PY" scripts/check_release_signature.py --version "$VERSION"
 
+# ---------- 2.5 版本一致性守卫（防 80 包当 81 传 / 清单错配 / 版本不递增）----------
+echo "=== 3/6 版本一致性守卫（APK 实际版本 / 清单 / ABI / 签名）==="
+"$PY" scripts/verify_release_versions.py --version "$VERSION" --code "$CODE"
+
 # ---------- 3. 刷新更新清单 size/sha256 ----------
-echo "=== 3/5 刷新双端更新清单 ==="
+echo "=== 4/6 刷新双端更新清单 ==="
 "$PY" scripts/refresh_release_json_digest.py --version "$VERSION"
 
 # ---------- 4. 同步源码 + 替换 Release 资产 + update-channel ----------
-echo "=== 4/5 同步分支与 Release 资产 ==="
+echo "=== 5/6 同步分支与 Release 资产 ==="
 [ -n "${GITHUB_TOKEN:-}" ] || { echo "ERROR: 缺少 GITHUB_TOKEN 环境变量"; exit 1; }
 "$PY" scripts/sync_branch_and_release.py --version "$VERSION" --code "$CODE"
 
 # ---------- 5. 校验 ----------
-echo "=== 5/5 本地校验 ==="
+echo "=== 6/6 本地 + 线上校验 ==="
 "$PY" scripts/check_release_signature.py --version "$VERSION"
-sha256sum "Release/apk/${VERSION}"/* 2>/dev/null || sha256sum Release/apk/*-"$VERSION".apk
+"$PY" scripts/verify_release_versions.py --version "$VERSION" --code "$CODE" --online
+sha256sum Release/apk/*-"$VERSION".apk
 
 # 清理策略：本地签名材料一律保留（keystore / local.properties 都留在本机，不上传）。
 # 如需手动清理，自行删除 local.properties 即可；这里默认不动。

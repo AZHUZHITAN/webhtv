@@ -129,6 +129,14 @@ def main():
             {"sha": commit["sha"], "force": False}, method="PATCH")
     print("new commit  : %s" % commit["sha"])
     print("branch      : %s" % BRANCH)
+    # 同步默认分支 main：创建 Release 时 GitHub 默认从 main 打 tag，
+    # 若 main 落后于本分支，tag 会指向旧版源码（历史坑：v5.6.81 tag 源码实际是 5.6.80）。
+    try:
+        request(API + "/git/refs/heads/main", token,
+                {"sha": commit["sha"], "force": False}, method="PATCH")
+        print("main        : synced to %s" % commit["sha"][:12])
+    except RuntimeError as e:
+        raise SystemExit("main 无法 fast-forward 到本次提交，拒绝发布以免 tag 落后：%s" % e)
 
     # --- 3. 创建或复用 Release ---
     tag = "v" + args.version
@@ -147,11 +155,28 @@ def main():
         if rel.get("body") != body:
             rel, _ = request(API + "/releases/" + str(rel["id"]), token,
                              {"body": body}, method="PATCH")
+        # 校正已存在 tag 的指向，避免历史遗留的“tag 落后一版”
+        try:
+            ref, _ = request(API + "/git/ref/tags/" + tag, token)
+            target = ref["object"]
+            if target["type"] == "tag":
+                tag_obj, _ = request(API + "/git/tags/" + target["sha"], token)
+                target_sha = tag_obj["object"]["sha"]
+            else:
+                target_sha = target["sha"]
+            if target_sha != commit["sha"]:
+                request(API + "/git/refs/tags/" + tag, token,
+                        {"sha": commit["sha"], "force": True}, method="PATCH")
+                print("tag fixed   : %s -> %s" % (tag, commit["sha"][:12]))
+        except RuntimeError as e:
+            if "HTTP 404" not in str(e):
+                raise
     except RuntimeError as e:
         if "HTTP 404" not in str(e):
             raise
         rel, _ = request(API + "/releases", token, {
             "tag_name": tag, "name": tag, "body": body,
+            "target_commitish": commit["sha"],
             "draft": False, "prerelease": False,
         })
         created = True

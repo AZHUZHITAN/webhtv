@@ -141,6 +141,7 @@ public class Updater implements UpdateTransfer.Callback, UpdateListener {
      */
     public void autoCheck(FragmentActivity activity) {
         if (activity == null || activity.isFinishing()) return;
+        if (downloading) return;
         if (!Setting.getUpdate()) return;
         if (!consumeAutoCheckQuota()) return;
         bind(activity);
@@ -179,14 +180,20 @@ public class Updater implements UpdateTransfer.Callback, UpdateListener {
         if (!stable.hasUpdate() && !beta.hasUpdate()) {
             if (forceCheck && (stable.hasManifest() || beta.hasManifest())) {
                 selected = getPreferredUpdate();
-                App.post(() -> show(activity));
+                App.post(() -> showIfIdle(activity));
                 return;
             }
             if (forceCheck) App.post(() -> Notify.show(hasErrorOnly() ? R.string.update_failed : R.string.update_latest));
             return;
         }
         selected = getPreferredUpdate();
-        App.post(() -> show(activity));
+        App.post(() -> showIfIdle(activity));
+    }
+
+    /** 下载进行中只允许 {@link #restoreDialog} 恢复进度弹窗，禁止再次弹出更新提示。 */
+    private void showIfIdle(FragmentActivity activity) {
+        if (downloading) return;
+        show(activity);
     }
 
     private Update getPreferredUpdate() {

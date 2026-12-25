@@ -15,25 +15,37 @@ public final class GithubProxy {
     public static final String MODE_STRIP_SCHEME = "strip_scheme";
 
     /**
-     * 内置加速源白名单（2026-12-20 实测刷新）。
-     * 来源：https://git.hiwiki.org/zh-CN/mirrors 的 71 个镜像列表，
-     * 逐个用「代理 + raw.githubusercontent.com/.../gradle.properties」与
-     * 「代理 + 真实 release 资产」交叉实测两轮，只有两轮都返回真实内容（160B / 8397B）
-     * 的节点才会留下，并按两轮平均延迟排序。
-     * 本轮剔除：slink.ltd（已被域名出售页接管，返回 200 但内容不是目标文件）、
-     * github.ednovas.xyz（两轮均超时）、ghfile.geekertao.top（302 跳到 gh.dpik.top）、
-     * ghfast.top（301 跳官网）、ghproxy.net（超时），以及第二轮超时/内容不符的节点。
+     * 内置加速源白名单（2026-12-26 实测刷新）。
+     * 来源：https://git.hiwiki.org/zh-CN/mirrors 的 64 个节点与 https://gh-proxy.com/，
+     * 先以真实 release 清单（v5.6.81 leanback-armeabi_v7a.json）探测内容与延迟，
+     * 再以真实 APK 资产（mobile-arm64_v8a-5.6.81.apk，92392705B）Range 请求交叉验证，
+     * 只保留两轮均返回真实字节的节点，按 APK Range 延迟升序排列。
+     * 本轮剔除 3 个已失效的内置节点（gh.sixyin.com、xsadwsd.kdns.fr、ghproxy.imciel.com），
+     * 其余超时/429/403/内容不符的候选节点一律剔除。
      */
     private static final String[] BUILT_IN = {
             DEFAULT,
-            "https://g.blfrp.cn/",
-            "https://gh.sixyin.com/",
-            "https://github.tbap.top/",
-            "https://xsadwsd.kdns.fr/",
-            "https://wget.la/",
-            "https://fastgit.cc/",
             "https://github.cnxiaobai.com/",
-            "https://ghproxy.imciel.com/"
+            "https://github.chenc.dev/",
+            "https://gh.07150721.xyz/",
+            "https://g.blfrp.cn/",
+            "https://gh.dpik.top/",
+            "https://ghm.078465.xyz/",
+            "https://gh.qfmc0721.cc.cd/",
+            "https://gh.noki.icu/",
+            "https://api.gitproxy.dev/",
+            "https://free.cn.eu.org/",
+            "https://github.tbap.top/",
+            "https://wget.la/",
+            "https://ghproxy.monkeyray.net/",
+            "https://gh.inkchills.cn/",
+            "https://fastgit.cc/",
+            "https://gh.nxnow.top/",
+            "https://gh.catmak.name/",
+            "https://ghproxy.net/",
+            "https://ghfast.top/",
+            "https://cdn.gh-proxy.com/",
+            "https://proxy.yaoyaoling.net/",
     };
 
     private GithubProxy() {

@@ -138,18 +138,22 @@ public final class LanPairingDialog {
                 execute(operation);
             }
 
-            /** 签发成功后立刻渲染配对码与指纹，不依赖后台任务与主线程回调链。 */
-            void showCode(String issued) {
-                if (issued == null || !dialog.isShowing() || !LanRemotePairDialog.visible(activity)) return;
+            /** 签发成功后立刻渲染配对码与指纹，不依赖后台任务与主线程回调链；返回是否成功显示。 */
+            boolean showCode(String issued) {
+                if (issued == null || !dialog.isShowing() || !LanRemotePairDialog.visible(activity)) return false;
                 String ready = fingerprint();
-                if (ready.isEmpty()) return;
+                if (ready.isEmpty()) return false;
                 code.setText(context.getString(R.string.lan_pairing_code, issued));
                 digest.setText(context.getString(R.string.lan_pairing_fingerprint, LanRemotePairDialog.grouped(ready)));
                 code.setVisibility(View.VISIBLE);
                 digest.setVisibility(View.VISIBLE);
-                // 配对码/指纹不在焦点链上：出现后滚到指纹底部进入可视区，避免被弹窗裁切。
-                scroll.post(() -> scroll.smoothScrollTo(0,
-                        Math.max(0, digest.getBottom() + ResUtil.dp2px(12) - scroll.getHeight())));
+                // 配对码/指纹不在焦点链上：出现后主动滚到底部并请求可见矩形，
+                // 保证 TV 端即使对话框高度受限也不会出现「点了生成却看不见配对码」。
+                scroll.post(() -> {
+                    scroll.fullScroll(View.FOCUS_DOWN);
+                    scrollControlIntoView(scroll, digest);
+                });
+                return true;
             }
 
             private void execute(Operation operation) {
@@ -224,8 +228,10 @@ public final class LanPairingDialog {
                 // 旧实现把按钮随 enabled 一起禁用，用户按遥控确认键毫无反应（上游可正常出码）。
                 generate.setEnabled(true);
                 devices.setText(context.getString(R.string.lan_pairing_manage, snapshot.ids.size()));
-                devices.setEnabled(!snapshot.ids.isEmpty());
-                revokeAll.setEnabled(!snapshot.ids.isEmpty());
+                // 与手机端一致：两个按钮始终显示且可聚焦，0 台时点击提示「暂无已配对设备」。
+                // 若随配对数禁用，TV 焦点链会断在「生成配对码」，遥控无法向下滚动看到它们。
+                devices.setEnabled(true);
+                revokeAll.setEnabled(true);
                 wireTvFocusChain(scroll, enabled, writes, generate, devices, revokeAll);
                 if (leanback && dialog.isShowing()) {
                     View current = dialog.getCurrentFocus();
@@ -235,6 +241,10 @@ public final class LanPairingDialog {
                     focusPending = false;
                 }
                 devices.setOnClickListener(view -> {
+                    if (snapshot.ids.isEmpty()) {
+                        Notify.show(R.string.lan_pairing_manage_empty);
+                        return;
+                    }
                     String[] ids = snapshot.ids.toArray(new String[0]);
                     Task.execute(() -> {
                         String[] labels = deviceLabels(ids);
@@ -272,8 +282,7 @@ public final class LanPairingDialog {
             String ready = fingerprint();
             // 快速路径：接收与安全通道已就绪时，签发配对码是纯内存操作，
             // 直接在主线程出码并渲染，避免后台线程或主线程回调链在电视端偶发失效导致「按了没反应」。
-            if (controller.isEnabled() && !ready.isEmpty()) {
-                manager.showCode(controller.issuePairingCode());
+            if (controller.isEnabled() && !ready.isEmpty() && manager.showCode(controller.issuePairingCode())) {
                 return;
             }
             manager.runNow(() -> {
@@ -299,7 +308,10 @@ public final class LanPairingDialog {
         generate.setOnKeyListener(confirm);
         devices.setOnKeyListener(confirm);
         revokeAll.setOnKeyListener(confirm);
-        revokeAll.setOnClickListener(view -> manager.confirm(context.getString(R.string.lan_pairing_revoke_all_confirm), null));
+        revokeAll.setOnClickListener(view -> {
+            if (read().ids.isEmpty()) Notify.show(R.string.lan_pairing_manage_empty);
+            else manager.confirm(context.getString(R.string.lan_pairing_revoke_all_confirm), null);
+        });
         manager.run(() -> null);
     }
 
@@ -334,8 +346,10 @@ public final class LanPairingDialog {
         Window window = dialog.getWindow();
         if (window == null) return;
         int safeHeight = DialogSafeArea.height(activity, window);
-        int width = Math.max(ResUtil.dp2px(280), Math.min(ResUtil.dp2px(600),
-                (int) (DialogSafeArea.width(activity, window) * (Util.isLeanback() ? 0.62f : 0.92f))));
+        // TV 与手机采用同一套宽度比例与上限：原先 TV 用 0.62f/600dp 把说明文字挤成多行，
+        // 叠加偏紧的高度上限后，「管理已配对设备」「撤销全部已配对设备」被裁到滚动区外。
+        int width = Math.max(ResUtil.dp2px(280), Math.min(ResUtil.dp2px(720),
+                (int) (DialogSafeArea.width(activity, window) * 0.92f)));
         WindowManager.LayoutParams params = window.getAttributes();
         params.width = width;
         params.height = WindowManager.LayoutParams.WRAP_CONTENT;
@@ -354,7 +368,9 @@ public final class LanPairingDialog {
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
         int chrome = Math.max(0, panel.getMeasuredHeight() - 1);
         lp.height = original;
-        scroll.setMaxHeight(Math.max(ResUtil.dp2px(120), safeHeight - ResUtil.dp2px(24) - chrome));
+        // 给足滚动区可用高度（只留 12dp 边距），保证 TV 与手机都能完整显示五个控件；
+        // 配对码/指纹出现后若仍超出一屏，可沿完整焦点链继续滚动。
+        scroll.setMaxHeight(Math.max(ResUtil.dp2px(120), safeHeight - ResUtil.dp2px(12) - chrome));
         scroll.requestLayout();
     }
 

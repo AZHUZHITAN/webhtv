@@ -330,7 +330,7 @@ public class Setting {
     }
 
     public static String getBuiltInWallName(int wall) {
-        if (wall == WALL_HONEY) return "蜂蜜影视";
+        if (wall == WALL_HONEY) return "TvBox";
         if (wall == WALL_AURORA_GLASS) return "蓝紫流光";
         if (wall == WALL_SUNSET_PRISM) return "珊瑚暮色";
         if (wall == WALL_MINT_GLACIER) return "薄荷星云";
@@ -358,7 +358,7 @@ public class Setting {
         if (wall == WALL_MIDNIGHT_MOON) return "午夜月影";
         if (wall == WALL_CYAN_CRYSTAL) return "水晶青蓝";
         if (wall == WALL_LAVENDER_CRYSTAL) return "薰衣水晶";
-        return "蜂蜜影视";
+        return "TvBox";
     }
 
     public static String getWallDesc(String desc) {
