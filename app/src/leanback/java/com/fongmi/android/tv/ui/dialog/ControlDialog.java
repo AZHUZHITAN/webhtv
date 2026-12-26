@@ -463,13 +463,7 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
 
     private void setSheetHeight(FrameLayout sheet, BottomSheetBehavior<FrameLayout> behavior) {
         int height = Math.min(getPanelMaxHeight(), getContentHeight(sheet));
-        ViewGroup.LayoutParams params = sheet.getLayoutParams();
-        params.height = height;
-        sheet.setLayoutParams(params);
-        behavior.setPeekHeight(height);
-        behavior.setExpandedOffset(Math.max(0, ResUtil.getScreenHeight(requireContext()) - height));
-        behavior.setSkipCollapsed(true);
-        behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
+        PlayerSheetLayout.expandWithinParent(sheet, behavior, height);
     }
 
     private int getContentHeight(FrameLayout sheet) {

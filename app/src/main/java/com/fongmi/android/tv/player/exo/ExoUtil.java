@@ -42,7 +42,9 @@ import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer;
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo;
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter;
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
+import androidx.media3.exoplayer.metadata.MetadataOutput;
 import androidx.media3.exoplayer.source.MediaSource;
+import androidx.media3.exoplayer.text.TextOutput;
 import androidx.media3.exoplayer.text.TextRenderer;
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
 import androidx.media3.exoplayer.analytics.AnalyticsListener;
@@ -338,12 +340,21 @@ public class ExoUtil {
 
     private static RenderersFactory withAssObserver(RenderersFactory factory, @Nullable ExoAssSession session) {
         if (session == null) return factory;
-        return (handler, video, audio, text, metadata) -> {
-            Renderer[] renderers = factory.createRenderers(handler, video, audio, text, metadata);
-            for (Renderer renderer : renderers) {
-                if (renderer instanceof TextRenderer textRenderer) textRenderer.setObserver(session);
+        return new RenderersFactory() {
+            @Override
+            public Renderer[] createRenderers(Handler handler, VideoRendererEventListener video, AudioRendererEventListener audio, TextOutput text, MetadataOutput metadata) {
+                Renderer[] renderers = factory.createRenderers(handler, video, audio, text, metadata);
+                for (Renderer renderer : renderers) {
+                    if (renderer instanceof TextRenderer textRenderer) textRenderer.setObserver(session);
+                }
+                return renderers;
             }
-            return renderers;
+
+            @Override
+            @Nullable
+            public Renderer createSecondaryRenderer(Renderer renderer, Handler handler, VideoRendererEventListener video, AudioRendererEventListener audio, TextOutput text, MetadataOutput metadata) {
+                return factory.createSecondaryRenderer(renderer, handler, video, audio, text, metadata);
+            }
         };
     }
 
